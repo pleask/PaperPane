@@ -14,7 +14,7 @@ import { TextLayer, type RenderTask } from 'pdfjs-dist'
 import { clamp, loc, type Jump, type Pos, type Place, type Rect } from './core.ts'
 import { displayPaper, useDarkPaper } from './appearance.ts'
 import { NoteLayer, usePageNotes } from './NoteLayer.tsx'
-import { FootnotePreview } from './ClipView.tsx'
+import { ClipPreview } from './ClipView.tsx'
 import { clipBounds, clipLabel } from './clips.ts'
 import { directPaper } from './references.ts'
 import { Paper } from './paper.ts'
@@ -546,7 +546,8 @@ export function Viewer(props: ViewerProps) {
 }
 
 export function Peek({ data }: { data: Hover }) {
-  if (data.to.kind === 'footnote') return <FootnotePreview {...data} />
+  if (['footnote', 'figure', 'table', 'equation'].includes(data.to.kind))
+    return <ClipPreview key={data.book.id + '/' + loc(data.to)} {...data} />
   return <PagePeek data={data} />
 }
 function PagePeek({ data }: { data: Hover }) {

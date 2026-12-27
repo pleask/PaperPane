@@ -119,12 +119,12 @@
       .passage-frame,
       .passage-frame .section-view,
       .peek canvas,
-      .footnote-peek .clip-bitmap,
+      .crop-peek .clip-bitmap,
       .clip-view:not([data-clip='figure']) :is(.clip-bitmap, .clip-image, .clip-large)
     ) {
     background: var(--page);
   }
-  [data-dark-paper] .footnote-peek .clip-bitmap {
+  [data-dark-paper] .crop-peek .clip-bitmap {
     box-shadow: 0 0 0 3px var(--page);
   }
   [data-dark-paper] .textLayer ::selection {

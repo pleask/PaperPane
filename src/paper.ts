@@ -1,4 +1,5 @@
 import { sectionHeadings } from './sections.ts'
+import { clipBounds } from './clips.ts'
 import { printedLabel } from './clipGeometry.ts'
 import { locateFootnotes } from './footnotes.ts'
 import { recoverAnchors } from './anchors.ts'
@@ -355,41 +356,11 @@ export class Paper {
       this.outline = this.places.filter((t) => ['appendix', 'section'].includes(t.kind))
   }
   // In many LaTeX papers the figure destination lands on the caption below the artwork.
-  private frames = new Map<number, Promise<number>>()
-  frame(to: Place): Promise<number> {
-    if (to.kind !== 'figure') return Promise.resolve(Math.max(0, to.y - 0.022))
-    const key = to.page + to.y
-    if (!this.frames.has(key)) this.frames.set(key, this.figureFrame(to))
-    return this.frames.get(key)!
-  }
-  private async figureFrame(to: Place): Promise<number> {
-    if (to.kind !== 'figure' || to.y < 0.12) return Math.max(0, to.y - 0.018)
-    const sheet = this.sheets[to.page]
-    const caption = sheet.rows.find(
-      (r) => Math.abs(r.y - to.y) < 0.027 && /^(fig(?:ure)?\.?)\s*\d/i.test(r.text),
-    )
-    if (!caption) return Math.max(0, to.y - 0.015)
-    const p = await this.pdf.getPage(to.page + 1)
-    const scale = 380 / sheet.width
-    const canvas = document.createElement('canvas')
-    const vp = p.getViewport({ scale })
-    canvas.width = Math.ceil(vp.width)
-    canvas.height = Math.ceil(vp.height)
-    await p.render({ canvas, viewport: vp }).promise
-    const { width: w, height: h } = canvas,
-      buf = canvas.getContext('2d')!.getImageData(0, 0, w, h).data
-    let gap = 0,
-      top = caption.y
-    for (let y = Math.floor(caption.y * h) - 1; y >= 0; y--) {
-      let ink = 0
-      for (let x = 0; x < w; x++) if (buf[(y * w + x) * 4] < 231) ink++
-      if (ink >= 2) {
-        gap = 0
-        top = y / h
-      } else gap++
-      if (gap > h * 0.04 && top < caption.y - 0.07) break
-      if (top < caption.y - 0.65) break
+  async frame(to: Place): Promise<number> {
+    if (['table', 'figure', 'equation'].includes(to.kind) && this.sheets[to.page]?.indexed) {
+      const { y } = await clipBounds(this, to)
+      return Math.max(0, y - 0.01)
     }
-    return Math.max(0, top - 0.02)
+    return Math.max(0, to.y - 0.022)
   }
 }

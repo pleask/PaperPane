@@ -178,3 +178,75 @@ test('small inline math runs do not truncate a caption or absorb the column head
     detail: 'Coefficients for each layer k after rescaling.',
   })
 })
+
+test('a table above its caption stays separate from the chart or second table below it', () => {
+  const rows = [
+    line('Dataset', 0.11, 0.17, 0.13),
+    line('Accuracy', 0.11, 0.54, 0.13),
+    line('Birds', 0.13, 0.17, 0.07),
+    line('84.2', 0.13, 0.54, 0.06),
+    line('Flowers', 0.15, 0.17, 0.07),
+    line('92.4', 0.15, 0.54, 0.06),
+    line('Table 2: Accuracy by dataset, with one evaluation per model.', 0.18),
+    line('The largest models were trained on a larger dataset.', 0.196),
+    line('See Appendix A.', 0.212, 0.1, 0.19),
+  ]
+  const table = named('table.2', 0, 0.179)
+  const rule = line('', 0.166, 0.12, 0.75, 0.002)
+  for (const ink of [
+    undefined,
+    mask(rows, rule, line('', 0.246, 0.12, 0.75, 0.12)),
+    mask(rows, rule, line('', 0.246, 0.12, 0.75, 0.002)),
+  ]) {
+    const box = clipGeometry(rows, table, ink)
+    assert.ok(box.y < 0.11 && ends(box) > 0.226 && ends(box) < 0.246)
+  }
+  const plot = line('', 0.246, 0.12, 0.75, 0.12)
+  rows.push(line('Figure 2: Evaluation by model size.', 0.386))
+  const box = clipGeometry(rows, named('figure.2', 0, 0.386), mask(rows, rule, plot))
+  assert.ok(box.y > 0.226 && box.y < plot.y && ends(box) > 0.4)
+})
+
+test('a solid panel above a top caption is not a table rule', () => {
+  const rows = [
+    line('Table 7: Images per class.', 0.31),
+    line('Class', 0.342, 0.14, 0.08),
+    line('Images', 0.342, 0.5, 0.08),
+    line('Birds', 0.36, 0.14, 0.08),
+    line('192', 0.36, 0.5, 0.08),
+  ]
+  const ink = mask(rows, line('', 0.12, 0.1, 0.8, 0.18), line('', 0.337, 0.1, 0.8, 0.002))
+  const box = clipGeometry(rows, named('table.7', 0, 0.31), ink)
+  assert.ok(box.y > 0.3 && box.y < 0.31 && ends(box) > 0.374)
+})
+
+test('a wrapped figure includes its caption without the adjoining paragraph', () => {
+  const rows = Array.from({ length: 10 }, (_, i) =>
+    line('The paragraph continues alongside the figure.', 0.18 + 0.016 * i, 0.16, 0.45),
+  )
+  rows.push(line('Figure 6: Images', 0.292, 0.63, 0.19), line('used for testing.', 0.308, 0.63, 0.19))
+  const ink = mask(rows, line('', 0.174, 0.63, 0.19, 0.105))
+  const to = named('figure.6', 0, 0.292)
+  assert.equal(clipLabel(book(rows), to).detail, 'Images used for testing.')
+  const box = clipGeometry(rows, to, ink)
+  assert.ok(box.x > 0.61 && box.x < 0.63 && box.y < 0.174 && ends(box) > 0.322)
+})
+
+test('vertical grid lines may connect a whole table above its caption into one band', () => {
+  const rows = [
+    line('Model', 0.13, 0.12, 0.14),
+    line('Score', 0.13, 0.54, 0.09),
+    line('A', 0.15, 0.12, 0.02),
+    line('84.1', 0.15, 0.54, 0.07),
+    line('Table 1. Validation results.', 0.19),
+    line('The following paragraph describes the next experiment.', 0.232),
+  ]
+  const ink = mask(
+    rows,
+    line('', 0.12, 0.1, 0.8, 0.002),
+    line('', 0.12, 0.5, 0.002, 0.058),
+    line('', 0.176, 0.1, 0.8, 0.002),
+  )
+  const box = clipGeometry(rows, named('table.1', 0, 0.19), ink)
+  assert.ok(box.y < 0.12 && ends(box) > 0.204 && ends(box) < 0.232)
+})

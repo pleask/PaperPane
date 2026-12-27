@@ -88,6 +88,18 @@ function margins(rows: Row[], ref: Row | undefined, to: Place) {
     if ((ref?.x ?? to.x ?? 0) < mid) right = mid
     else left = mid
   }
+  // A wrapfigure may occupy the outer third of a single-column page.
+  // Confirm the repeated edge of the paragraph beside its caption before
+  // narrowing the scan. A short, centred caption alone is not a gutter.
+  if (ref && to.kind === 'figure' && ref.w < 0.4) {
+    const nearby = rows.filter((r) => Math.abs(r.y - ref.y) < 0.18 && r.text.length >= 26)
+    const beside = (edges: Row[]) =>
+      edges.length >= 3 && edges.some((r) => Math.abs(middle(r) - middle(ref)) < ref.h)
+    if (ref.x > 0.55 && beside(nearby.filter((r) => end(r) <= ref.x && end(r) > ref.x - 0.043)))
+      left = Math.max(left, ref.x - 0.007)
+    if (end(ref) < 0.45 && beside(nearby.filter((r) => r.x >= end(ref) && r.x < end(ref) + 0.043)))
+      right = Math.min(right, end(ref) + 0.007)
+  }
   // A short line of prose can touch the top of a large delimiter in the
   // projection. Restrict the scan to the formula side of that blank gutter.
   if (ref && to.kind === 'equation' && to.x !== undefined && to.x < ref.x - 0.04) {
@@ -106,28 +118,29 @@ function margins(rows: Row[], ref: Row | undefined, to: Place) {
   return { left, right }
 }
 
+function captionRows(local: Row[], first: Row) {
+  const lines: Row[] = []
+  lines.push(first)
+  for (const r of local.slice().sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const prev = lines.at(-1)!
+    // Typeset subscripts may start a separate PDF text run above the
+    // next baseline. They belong to the current line, not a new line.
+    if (r.y < prev.y + first.h * 0.6 || (r.h < first.h * 0.82 && r.x > first.x + 0.02)) continue
+    const spacing = (middle(r) - middle(prev)) / first.h
+    if (spacing > 1.7 || caption.test(r.text)) break
+    if (spacing > 1.35 && r.w < first.w * 0.4 && /[.!?]$/.test(prev.text)) break
+    if (r.h < first.h * 0.86 || r.h > first.h * 1.16) break
+    if (Math.abs(r.x - first.x) > 0.024 && Math.abs(r.x + r.w / 2 - first.x - first.w / 2) > 0.024) break
+    lines.push(r)
+  }
+  return lines
+}
+
 function inspect(rows: Row[], to: Place) {
   const hit = marker(rows, to)
   const { left, right } = margins(rows, hit?.r, to)
   const local = rows.filter((r) => r.x + r.w / 2 >= left && r.x + r.w / 2 <= right)
-  const lines: Row[] = []
-  if (hit && to.kind !== 'equation') {
-    const first = hit.r
-    lines.push(first)
-    for (const r of local.slice().sort((a, b) => a.y - b.y || a.x - b.x)) {
-      const prev = lines.at(-1)!
-      // Typeset subscripts may start a separate PDF text run above the
-      // next baseline. They belong to the current line, not a new line.
-      if (r.y < prev.y + first.h * 0.6 || (r.h < first.h * 0.82 && r.x > first.x + 0.02)) continue
-      const spacing = (middle(r) - middle(prev)) / first.h
-      if (spacing > 1.7 || caption.test(r.text)) break
-      if (spacing > 1.35 && r.w < first.w * 0.4 && /[.!?]$/.test(prev.text)) break
-      if (r.h < first.h * 0.86 || r.h > first.h * 1.16) break
-      if (Math.abs(r.x - first.x) > 0.024 && Math.abs(r.x + r.w / 2 - first.x - first.w / 2) > 0.024)
-        break
-      lines.push(r)
-    }
-  }
+  const lines = hit && to.kind !== 'equation' ? captionRows(local, hit.r) : []
   return { hit, lines, left, right, local }
 }
 
@@ -183,6 +196,22 @@ function bands(rows: Row[], left: number, right: number, mask?: Ink) {
   return runs
 }
 
+// Text extraction has no horizontal rules. Look for rows of cells close to
+// the caption so an evidence excerpt can find the same table as the preview.
+function hasCells(rows: Row[], y: number, em: number, step: 1 | -1) {
+  const near = rows.filter((r) => {
+    const dy = (middle(r) - y) * step
+    return dy > 0 && dy <= 4.6 * em && !caption.test(r.text)
+  })
+  return near.some((r) => {
+    const row = near.filter((other) => Math.abs(middle(r) - middle(other)) < em * 0.45)
+    return (
+      row.some((other) => other.x > end(r) + 0.02) &&
+      (row.length >= 3 || row.some((cell) => /\d/.test(cell.text)))
+    )
+  })
+}
+
 export function clipGeometry(rows: Row[], to: Place, mask?: Ink): Rect {
   const { hit, lines, left, right, local } = inspect(rows, to)
   const runs = bands(local, left, right, mask)
@@ -211,24 +240,59 @@ export function clipGeometry(rows: Row[], to: Place, mask?: Ink): Rect {
       after = runs[last + 1]
     const above = before ? runs[first].top - before.bottom : Infinity
     const below = after ? after.top - runs[last].bottom : Infinity
-    // Default to a figure above, table below. A nearby closing rule or a
-    // missing neighbour on the usual side can reverse that convention.
+    // A thin closing rule can be nearer than the next chart or table.
+    // Vertical grid lines can also join the whole table into one band.
+    // In that case a wide mark above a caption could be artwork, so
+    // check for cells if another rule is competing for the caption.
+    const closingRule =
+      before?.rule &&
+      (!after?.rule || before.bottom - before.top < 0.5 * em || hasCells(local, runs[first].top, em, -1))
     const up =
       !math &&
       !!hit &&
       (table
-        ? above < 1.8 * em && !!before?.rule && !after?.rule && below > above
+        ? above < 1.8 * em &&
+          below > above &&
+          (closingRule || (!mask && hasCells(local, runs[first].top, em, -1)))
         : above < 3.5 * em || below > 3.5 * em)
+    const previous =
+      up &&
+      local
+        .filter((r) => r.y < runs[first].top - em && caption.test(r.text))
+        .sort((a, b) => b.y - a.y)[0]
+    const ceiling = previous ? middle(captionRows(local, previous).at(-1)!) : 0
     function extend(step: -1 | 1) {
       const start = step === 1 ? last : first
       for (let i = start; runs[i + step]; i += step) {
         const next = runs[i + step]
         const gap = step === 1 ? next.top - runs[i].bottom : runs[i].top - next.bottom
         const firstGap = i === start
-        const limit = math ? 1.1 : table ? (firstGap ? 1.8 : 1.08) : firstGap ? 3.5 : 1.86
+        let limit = math ? 1.1 : table ? (firstGap ? 1.8 : mask ? 1.08 : 1.25) : firstGap ? 3.5 : 1.86
+        if (previous && step === -1 && next.top <= ceiling) break
+        // Rotated column labels can leave a large gap in the text layer.
+        if (!mask && table && step === 1 && gap > limit * em && hasCells(local, next.top, em, 1))
+          limit = firstGap ? 4 : 2.25
         if (gap > em * limit) break
         const text = local.filter((r) => middle(r) >= next.top && middle(r) <= next.bottom)
         if (text.some((r) => caption.test(r.text) || (math && equation.test(r.text)))) break
+        // The final, shorter line of a paragraph can look like a chart
+        // label. Check for a full line of prose immediately above it.
+        if (up && !table && !firstGap && gap > em && text.length === 1) {
+          const tail = text[0]
+          if (
+            /[.!?]$/.test(tail.text) &&
+            tail.h >= 0.88 * em &&
+            local.some(
+              (r) =>
+                Math.abs(r.x - tail.x) < 0.006 &&
+                tail.y > r.y &&
+                tail.y - r.y < 1.45 * tail.h &&
+                r.w > (right - left) * 0.53 &&
+                r.text.length > 42,
+            )
+          )
+            break
+        }
         if (math) {
           if (text.some((r) => /^\p{L}{3,}[,:.]?$|\p{L}{3,}\s+\p{L}{2,}/u.test(r.text))) break
           if (gap > em * 0.56 && !text.some((r) => /[=+−±∑∫≤≥]/.test(r.text))) break
@@ -237,6 +301,20 @@ export function clipGeometry(rows: Row[], to: Place, mask?: Ink): Rect {
           (r) => r.w > (right - left) * 0.53 && r.text.length > 42 && r.h >= 0.88 * em,
         )
         if (!math && !firstGap && prose && (!table || (runs[i].rule && gap > 0.75 * em))) break
+        // A running title and its underline can span both columns
+        // immediately above the top rule of a table.
+        if (
+          up &&
+          table &&
+          !firstGap &&
+          next.top < 0.08 &&
+          gap > 0.55 * em &&
+          runs[i].rule &&
+          rows.some(
+            (r) => r.y < next.bottom && next.top - r.y < 2 * em && r.w > 0.28 && r.text.length > 20,
+          )
+        )
+          break
         if (step === 1) last = i + step
         else first = i + step
       }

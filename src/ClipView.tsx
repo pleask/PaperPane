@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import { Check, Copy, X } from 'lucide-react'
 import { displayPaper, useDarkPaper } from './appearance.ts'
-import { clipBounds, clipContinuations } from './clips.ts'
+import { clipBounds, clipContinuations, clipLabel } from './clips.ts'
 import { clamp, type Place, type Rect } from './core.ts'
 import type { Paper } from './paper.ts'
 import './clip.css'
@@ -67,7 +67,36 @@ function Passage({ text }: { text: string }) {
   )
 }
 
-export function FootnotePreview({ book, to, bounds }: Pick<Props, 'book' | 'to'> & { bounds: DOMRect }) {
+type PreviewProps = Pick<Props, 'book' | 'to'> & { bounds: DOMRect }
+
+export function ClipPreview({ book, to, bounds }: PreviewProps) {
+  const [box, setBox] = useState<Rect>()
+  const indexed = book.sheets[to.page]?.indexed
+  useEffect(() => {
+    if (to.kind === 'footnote') return
+    let active = true
+    void clipBounds(book, to)
+      .then((rect) => {
+        if (active && !book.stopped) setBox(rect)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [book, indexed, to])
+  // Preview just the first page. Clicking still opens all continuations.
+  const regions = to.kind === 'footnote' ? to.regions : box && [{ page: to.page, rect: box }]
+  if (!regions?.length) return null
+  return (
+    <RegionPreview
+      book={book}
+      to={{ ...to, ...(to.kind !== 'footnote' && clipLabel(book, to)), regions }}
+      bounds={bounds}
+    />
+  )
+}
+
+function RegionPreview({ book, to, bounds }: PreviewProps) {
   if (!to.regions?.length) return null
   const width = Math.max(...to.regions.map((p) => p.rect.w * book.sheets[p.page].width))
   const height = to.regions.reduce((sum, p) => sum + p.rect.h * book.sheets[p.page].height, 0)
@@ -82,7 +111,7 @@ export function FootnotePreview({ book, to, bounds }: Pick<Props, 'book' | 'to'>
   const top =
     bounds.bottom + h + 16 >= window.innerHeight ? Math.max(8, bounds.top - h - 10) : bounds.bottom + 10
   return (
-    <aside className="peek footnote-peek" style={{ top, left, width: w }}>
+    <aside className={'peek crop-peek ' + to.kind + '-peek'} style={{ top, left, width: w }}>
       <div>
         <strong>{to.label}</strong>
         <span>
@@ -104,13 +133,15 @@ function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { prev
   useEffect(() => {
     let live = true
     async function locate() {
-      if (to.kind === 'region' || to.kind === 'footnote') {
+      if (previewScale || to.kind === 'region' || to.kind === 'footnote') {
         if (!to.regions?.length) {
           if (to.kind === 'footnote' && !book.ready) return
           throw Error('Missing page coordinates')
         }
         const segments = await Promise.all(
-          to.regions.map(async ({ page, rect }) => cropOf(await book.pdf.getPage(page + 1), rect, book)),
+          to.regions.map(async ({ page, rect }) =>
+            cropOf(await book.pdf.getPage(page + 1), rect, to.kind === 'figure' ? undefined : book),
+          ),
         )
         if (live && !book.stopped) {
           setCrops(segments)

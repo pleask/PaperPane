@@ -791,17 +791,17 @@ dialog {
   padding: 4px 3px;
   border-radius: 4px;
 }
-.footnote-peek .clip-bitmap canvas {
+.crop-peek .clip-bitmap canvas {
   height: 100%;
   border-radius: 0;
 }
-.footnote-peek .clip-bitmap {
+.crop-peek .clip-bitmap {
   border-radius: 1px;
   box-shadow:
     0 0 0 3px white,
     0 0 0 4px var(--light);
 }
-.footnote-peek {
+.crop-peek {
   padding-bottom: 13px;
 }
 .pop {
