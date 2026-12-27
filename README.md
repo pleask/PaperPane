@@ -2,7 +2,7 @@
 
 PaperPane is a PDF reader for research papers on the Mac. Click a figure, a footnote, an appendix or a citation and it opens beside the paragraph you’re reading. You can keep several things open at once without losing your place.
 
-**[Download PaperPane for Mac](https://github.com/pleask/PaperPane/releases/download/v0.6.0/PaperPane-0.6.0-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.6.0)
+**[Download PaperPane for Mac](https://github.com/pleask/PaperPane/releases/download/v0.6.1/PaperPane-0.6.1-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.6.1)
 
 [![Opening the Vision Transformer diagram beside the paragraph that cites it. Click for the full demo.](docs/demo.gif)](https://github.com/pleask/PaperPane/releases/download/v0.5.1/PaperPane-demo.mp4)
 

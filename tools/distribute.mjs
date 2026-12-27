@@ -56,6 +56,14 @@ try {
   mounted = false
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', testApp])
   const contents = join(testApp, 'Contents')
+  // Electron can emulate both themes in development even if the shipped
+  // bundle opts out of the Mac's appearance. Check the actual disk image.
+  const aquaOnly = execFileSync(
+    '/usr/bin/plutil',
+    ['-extract', 'NSRequiresAquaSystemAppearance', 'raw', '-o', '-', join(contents, 'Info.plist')],
+    { encoding: 'utf8' },
+  ).trim()
+  assert.equal(aquaOnly, 'false', 'The packaged app must follow the macOS appearance')
   const bin = join(contents, 'Helpers')
   assert.deepEqual(readdirSync(bin).sort(), ['codex', 'codex-code-mode-host'])
   for (const file of readdirSync(bin)) await verifyHelper(join(bin, file))

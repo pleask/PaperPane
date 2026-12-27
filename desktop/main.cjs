@@ -387,6 +387,26 @@ function create() {
   })
   if (!smoke) window.once('ready-to-show', () => window?.show())
   if (selfTest) {
+    // Exercise the packaged renderer with the Mac's actual appearance
+    // before changing the test process's theme. Use a blank part of the
+    // guide to check that the PDF itself has followed the window.
+    const { nativeTheme } = require('electron')
+    const checkAppearance = async () => {
+      const expected = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+      await window.webContents.executeJavaScript(`(async () => {
+        const expected = '${expected}'
+        for (let i = 0; i < 60; i++) {
+          const page = document.querySelector('.mainview [data-page="1"] .render canvas')
+          if (page && getComputedStyle(document.documentElement).colorScheme === expected) {
+            const [r, g, b] = page.getContext('2d').getImageData(2, 2, 1, 1).data
+            if (expected === 'dark' ? Math.max(r, g, b) < 80 : Math.min(r, g, b) > 200) return
+          }
+          await new Promise(r => setTimeout(r, 75))
+        }
+        throw Error('Reader or guide failed to switch to ' + expected)
+      })()`)
+      console.log('Verified reader and PDF appearance:', nativeTheme.themeSource, expected)
+    }
     const finish = (ok) => {
       console.log(
         ok ? 'Packaged reader loaded the guide and its linked figure.' : 'Packaged reader check failed.',
@@ -414,6 +434,12 @@ function create() {
           await waitFor('.stack-item[data-kind="table"] .clip-image canvas')
           return Boolean(window.paperPane && document.querySelectorAll('.stack-item').length===2 && !document.querySelector('.sideview'))
         })()`)
+        if (nativeTheme.themeSource !== 'system') throw Error('Expected the system appearance')
+        await checkAppearance()
+        nativeTheme.themeSource = nativeTheme.shouldUseDarkColors ? 'light' : 'dark'
+        await checkAppearance()
+        nativeTheme.themeSource = 'system'
+        await checkAppearance()
         if (managed) {
           const status = await window.webContents.executeJavaScript('window.paperPane.account?.state()')
           if (!status || status.status !== 'signedOut' || status.error)
@@ -429,7 +455,8 @@ function create() {
         }
         clearTimeout(timer)
         finish(ok && !window.isVisible())
-      } catch {
+      } catch (error) {
+        console.error(error.message)
         finish(false)
       }
     })

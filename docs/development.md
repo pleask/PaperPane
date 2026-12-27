@@ -46,7 +46,7 @@ npm run dmg
 
 The build uses the pinned Apple silicon Codex executables from a matching local installation or the official npm archive. It checks the archive’s integrity on download, the executable digests and OpenAI’s signing identity. Neither an account nor a copy of a developer’s Codex profile is required to build the app.
 
-The installer test mounts the image without opening Finder, copies the application to a temporary folder, ejects the image and launches the copy. It checks the bundle contents and signature, opens the guide and starts and cancels a sign-in request before a browser opens. Run `node tools/distribute.mjs --check-only` to repeat this against an existing installer.
+The installer test mounts the image without opening Finder, copies the application to a temporary folder, ejects the image and launches the copy. It checks the bundle contents, signature and macOS appearance flag. In the installed copy it verifies the reader and the guide page in the current system appearance, switches the test process to the other theme and restores the system setting. It also starts and cancels a sign-in request before a browser opens. Run `node tools/distribute.mjs --check-only` to repeat this against an existing installer.
 
 The disk image and SHA-256 checksum are in `release/<version>/`. The build uses an ad-hoc signature. It does not sign with a Developer ID or submit the app for notarisation.
 

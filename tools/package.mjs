@@ -89,6 +89,7 @@ const [result] = await packager({
   appCategoryType: 'public.app-category.productivity',
   out: resolve('release', version),
   platform: 'darwin',
+  darwinDarkModeSupport: true,
   arch: process.arch,
   electronVersion: devDependencies.electron,
   overwrite: true,
@@ -106,7 +107,6 @@ const [result] = await packager({
       },
     ],
     NSHighResolutionCapable: true,
-    NSRequiresAquaSystemAppearance: true,
     NSHumanReadableCopyright: 'PaperPane · Mac beta',
   },
 })
