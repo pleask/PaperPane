@@ -123,3 +123,13 @@ test('a compact proceedings heading ends before a separate byline with affiliati
     false,
   )
 })
+
+test('a plural acronym in small caps can separate the final s without losing a word or subtitle', () => {
+  const heading = [line('G AUSSIAN E RROR L INEAR U NITS (GELU S )')]
+  const expected = 'Gaussian Error Linear Units (GELUs)'
+  assert.equal(confirmsTitle(expected, filename, heading), true)
+  assert.equal(confirmsTitle(expected, filename, [line('Gaussian Error Linear Units (GELUs)')]), true)
+  assert.equal(confirmsTitle('Gaussian Error Linear Units (GELU)', filename, heading), false)
+  assert.equal(confirmsTitle('Gaussian Error Linear Units (GE LUs)', filename, heading), false)
+  assert.equal(confirmsTitle(expected, filename, [...heading, line('A Replication', 0.126)]), false)
+})

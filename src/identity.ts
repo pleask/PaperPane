@@ -73,8 +73,11 @@ export function confirmsTitle(expected: string, pdfTitle: string, rows: Row[]): 
   const matches = (candidate: string) =>
     parts.reduce((a, b) => a + (candidate.startsWith(a + ' ') ? ' ' : '') + b) === candidate
   if (matches(wanted)) return true
-  // Small caps can also separate an acronym inside the printed word,
-  // e.g. "V ISUAL BERT". Only split at a case change in the citation.
-  const spaced = key(expected.replace(/(\p{Ll})(\p{Lu}{2,})/gu, '$1 $2'))
+  // Small caps can separate an acronym from a neighbouring word
+  // ("V ISUAL BERT") or a plural suffix ("GELU S"). Only allow a
+  // boundary where the citation has the corresponding change of case.
+  const spaced = key(
+    expected.replace(/(\p{Ll})(\p{Lu}{2,})/gu, '$1 $2').replace(/(\p{Lu}{2,})s\b/gu, '$1 s'),
+  )
   return spaced !== wanted && matches(spaced)
 }
