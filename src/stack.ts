@@ -44,7 +44,7 @@ export function raise(items: Card[], card: Card) {
   return [{ ...card, fold: false }, ...items.filter((row) => slotKey(row) !== key)]
 }
 export function isClip(to: Place) {
-  return ['figure', 'table', 'equation', 'passage', 'region'].includes(to.kind)
+  return ['figure', 'table', 'equation', 'passage', 'region', 'footnote'].includes(to.kind)
 }
 export function describe(card: Card, book: Paper, printed?: { label: string; detail?: string }) {
   const { to, citation } = card

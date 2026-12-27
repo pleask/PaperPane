@@ -201,7 +201,7 @@ export function cardEvidence(book: Paper, card: Card, query: string, limit: numb
     const result = visualItem(book, to)
     return result ? [result.item] : []
   }
-  if (to.kind === 'region') {
+  if (to.kind === 'region' || to.kind === 'footnote') {
     const result = regionItem(book, to, query)
     return result ? [result] : []
   }

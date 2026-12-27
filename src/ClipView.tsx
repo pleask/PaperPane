@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import { Check, Copy, X } from 'lucide-react'
 import { clipBounds, clipContinuations } from './clips.ts'
-import type { Place, Rect } from './core.ts'
+import { clamp, type Place, type Rect } from './core.ts'
 import type { Paper } from './paper.ts'
 import './clip.css'
 
@@ -66,7 +66,35 @@ function Passage({ text }: { text: string }) {
   )
 }
 
-function Picture({ book, to }: Pick<Props, 'book' | 'to'>) {
+export function FootnotePreview({ book, to, bounds }: Pick<Props, 'book' | 'to'> & { bounds: DOMRect }) {
+  if (!to.regions?.length) return null
+  const width = Math.max(...to.regions.map((p) => p.rect.w * book.sheets[p.page].width))
+  const height = to.regions.reduce((sum, p) => sum + p.rect.h * book.sheets[p.page].height, 0)
+  const scale = Math.min(
+    1.8,
+    (Math.min(560, window.innerWidth - 36) - 26) / width,
+    Math.min(320, window.innerHeight * 0.5) / height,
+  )
+  const w = Math.max(285, Math.ceil(width * scale) + 26)
+  const h = Math.ceil(height * scale) + 57 + 10 * (to.regions.length - 1)
+  const left = clamp(bounds.left + bounds.width / 2 - w / 2, 14, window.innerWidth - w - 14)
+  const top =
+    bounds.bottom + h + 16 >= window.innerHeight ? Math.max(8, bounds.top - h - 10) : bounds.bottom + 10
+  return (
+    <aside className="peek footnote-peek" style={{ top, left, width: w }}>
+      <div>
+        <strong>{to.label}</strong>
+        <span>
+          p. {to.page + 1}
+          {to.regions.length > 1 ? '–' + (to.regions.at(-1)!.page + 1) : ''} · Click to open alongside
+        </span>
+      </div>
+      <Picture key={JSON.stringify(to.regions)} book={book} to={to} previewScale={scale} />
+    </aside>
+  )
+}
+
+function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { previewScale?: number }) {
   const [crops, setCrops] = useState<Crop[]>([])
   const [failed, setFailed] = useState(false)
   // The parent may recreate the printed label on every scroll. The component key
@@ -75,8 +103,11 @@ function Picture({ book, to }: Pick<Props, 'book' | 'to'>) {
   useEffect(() => {
     let live = true
     async function locate() {
-      if (to.kind === 'region') {
-        if (!to.regions?.length) throw Error('Missing page coordinates')
+      if (to.kind === 'region' || to.kind === 'footnote') {
+        if (!to.regions?.length) {
+          if (to.kind === 'footnote' && !book.ready) return
+          throw Error('Missing page coordinates')
+        }
         const segments = await Promise.all(
           to.regions.map(async ({ page, rect }) => cropOf(await book.pdf.getPage(page + 1), rect)),
         )
@@ -117,11 +148,30 @@ function Picture({ book, to }: Pick<Props, 'book' | 'to'>) {
     <>
       {crops.map((crop, i) => {
         const title = i ? to.label + ' continued, page ' + crop.page.pageNumber : to.label
+        if (previewScale)
+          return (
+            <span
+              key={i}
+              style={{
+                alignSelf: 'center',
+                width: Math.round(
+                  previewScale * book.sheets[crop.page.pageNumber - 1].width * crop.box.w,
+                ),
+              }}
+            >
+              <Bitmap crop={crop} description={to.detail || title} />
+            </span>
+          )
         return (
           <Frame
-            key={crop.page.pageNumber}
+            key={i}
             crop={crop}
             title={title}
+            maxWidth={
+              to.kind === 'footnote'
+                ? Math.ceil(crop.box.w * book.sheets[crop.page.pageNumber - 1].width * 1.8)
+                : undefined
+            }
             description={i ? title : to.detail || title}
           />
         )
@@ -135,7 +185,17 @@ function Picture({ book, to }: Pick<Props, 'book' | 'to'>) {
   )
 }
 
-function Frame({ crop, title, description }: { crop: Crop; title: string; description: string }) {
+function Frame({
+  crop,
+  title,
+  description,
+  maxWidth,
+}: {
+  crop: Crop
+  title: string
+  description: string
+  maxWidth?: number
+}) {
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
@@ -155,6 +215,7 @@ function Frame({ crop, title, description }: { crop: Crop; title: string; descri
       <button
         type="button"
         className="clip-image"
+        style={{ maxWidth }}
         aria-label={label}
         aria-description={description}
         title={label}

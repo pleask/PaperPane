@@ -6,7 +6,12 @@ import { clipBounds, clipContinuations } from './clips.ts'
 // coordinates are missing or malformed, even on a page without a text layer.
 export function regionParts(book: Paper, to: Place) {
   const parts = to.regions
-  if (to.kind !== 'region' || !Array.isArray(parts) || parts[0]?.page !== to.page) return
+  if (
+    (to.kind !== 'region' && to.kind !== 'footnote') ||
+    !Array.isArray(parts) ||
+    parts[0]?.page !== to.page
+  )
+    return
   for (const part of parts) {
     if (!part?.rect) return
     const {
@@ -42,9 +47,9 @@ export async function visualEvidence(
   signal: AbortSignal,
 ): Promise<Uint8Array | undefined> {
   signal.throwIfAborted()
-  if (book.stopped || !['figure', 'table', 'equation', 'region'].includes(to.kind)) return
+  if (book.stopped || !['figure', 'table', 'equation', 'region', 'footnote'].includes(to.kind)) return
   const regions = regionParts(book, to)
-  if (to.kind === 'region' && !regions) return
+  if ((to.kind === 'region' || to.kind === 'footnote') && !regions) return
   const canvas = document.createElement('canvas')
   try {
     const parts = regions ?? (await objectParts(book, to, signal))

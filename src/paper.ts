@@ -1,5 +1,6 @@
 import { sectionHeadings } from './sections.ts'
 import { printedLabel } from './clipGeometry.ts'
+import { locateFootnotes } from './footnotes.ts'
 import { recoverAnchors } from './anchors.ts'
 import { identifyCitations } from './references.ts'
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist'
@@ -8,6 +9,7 @@ import {
   claim,
   citationLabel,
   clamp,
+  footnoteKey,
   inOrder,
   makeRows,
   named,
@@ -159,10 +161,12 @@ export class Paper {
     if (this.stopped) return
     // Resolve only navigation anchors here. Many TeX PDFs also define thousands of irrelevant keys.
     const keys = [...dests.keys()]
-      .filter((k) =>
-        /^(?:fig|tab|section\.|chapter\.|(?:sub)+section\.|appendix\.|equation\.|cite\.|bib|ref-)/i.test(
-          k,
-        ),
+      .filter(
+        (k) =>
+          footnoteKey.test(k) ||
+          /^(?:fig|tab|section\.|chapter\.|(?:sub)+section\.|appendix\.|equation\.|cite\.|bib|ref-)/i.test(
+            k,
+          ),
       )
       .slice(0, 3500)
     for (let j = 0; j < keys.length; j += 48) {
@@ -199,6 +203,7 @@ export class Paper {
           }),
         ),
       )
+      locateFootnotes(this.sheets, this.sheets.slice(n, n + 5))
       if (n === 0) this.textReady()
       onUpdate()
       if (n % 20 === 0) await new Promise((res) => setTimeout(res, 0))
@@ -211,6 +216,12 @@ export class Paper {
       this.outline = sectionHeadings(this)
       this.places.push(...this.outline)
       for (const heading of this.outline) if (heading.key) this.destinations.set(heading.key, heading)
+    }
+    locateFootnotes(this.sheets)
+    // A link with a footnote-like name but no identifiable note should
+    // still open its original destination on scans and unusual layouts.
+    for (const to of this.destinations.values()) {
+      if (to.kind === 'footnote' && !to.regions) Object.assign(to, pagePlace(to.page, to.y))
     }
     this.enrich()
     this.index = new PassageIndex(this.sheets)
@@ -257,7 +268,7 @@ export class Paper {
     const targets = new Map<string, Place>()
     for (const t of this.places) {
       const sheet = this.sheets[t.page]
-      if (!sheet) continue
+      if (!sheet || t.kind === 'footnote') continue
       const nearRows = sheet.rows.filter((r) => r.y >= t.y - 0.013 && r.y < t.y + 0.065)
       if (!t.detail) t.detail = shorten(nearRows.map((r) => r.text).join(' '), 164)
       if (t.kind === 'section' && !t.label.startsWith('Section ')) t.detail = ''

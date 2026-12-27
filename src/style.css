@@ -788,6 +788,23 @@ dialog {
   height: calc(100% - 28px);
   outline: 1px solid var(--light);
 }
+.stack-item[data-kind='footnote'] .clip-image {
+  padding: 4px 3px;
+  border-radius: 4px;
+}
+.footnote-peek .clip-bitmap canvas {
+  height: 100%;
+  border-radius: 0;
+}
+.footnote-peek .clip-bitmap {
+  border-radius: 1px;
+  box-shadow:
+    0 0 0 3px white,
+    0 0 0 4px var(--light);
+}
+.footnote-peek {
+  padding-bottom: 13px;
+}
 .pop {
   position: absolute;
   padding: 6px;
@@ -1124,8 +1141,22 @@ textarea:focus {
   align-items: center;
   flex-wrap: wrap;
 }
-.citation-status.loading > span {
+.lookup-activity {
   flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lookup-activity small {
+  white-space: nowrap;
+  margin-left: 6px;
+  font-size: 11px;
+}
+.lookup-activity progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 5px;
+  accent-color: var(--plum);
 }
 .citation-status p {
   margin: 3px 0 13px;

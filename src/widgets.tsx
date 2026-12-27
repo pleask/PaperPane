@@ -16,6 +16,7 @@ import {
   Quote,
   Search,
   Sigma,
+  Superscript,
   Table2,
   X,
   type LucideIcon,
@@ -38,6 +39,7 @@ export function Icon({
 }
 export function Mark({ kind }: { kind: Kind }) {
   const Glyph = {
+    footnote: Superscript,
     region: FigureIcon,
     figure: FigureIcon,
     table: Table2,

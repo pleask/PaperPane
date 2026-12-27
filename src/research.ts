@@ -35,7 +35,7 @@ type Context = Pick<CitationOptions, 'books' | 'obtain' | 'indexed'> & {
   sidebar?: Card[]
   report: (study: Research) => void
 }
-const isVisual = (t: Place) => ['table', 'figure', 'equation', 'region'].includes(t.kind)
+const isVisual = (t: Place) => ['table', 'figure', 'equation', 'region', 'footnote'].includes(t.kind)
 const heading = (t?: Place) => (t ? shorten([t.label, t.detail].filter(Boolean).join(' · '), 175) : '')
 const refLabel = (t: Place) =>
   shorten(t.label === 'Reference' ? t.paperTitle || 'Cited paper' : t.label, 140)
@@ -448,7 +448,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     })
     // Prefer the pictured sidebar objects when the question refers to them.
     const pinned = library.groups.flatMap(({ detail }, i) =>
-      ['figure', 'table', 'equation', 'region'].includes(detail.kind) ? sides[i] : [],
+      ['figure', 'table', 'equation', 'region', 'footnote'].includes(detail.kind) ? sides[i] : [],
     )
     const attached = new Set(pinned.map((p) => p.data.id))
     const topic = normal(question).toLowerCase()

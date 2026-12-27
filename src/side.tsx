@@ -85,7 +85,9 @@ export function CardView({
   const { to, lookup } = card
   const clipped = isClip(to) && !to.asPrinted && !lookup
   const printed =
-    clipped && to.kind !== 'passage' && to.kind !== 'region' ? clipLabel(book, to) : undefined
+    clipped && to.kind !== 'passage' && to.kind !== 'region' && to.kind !== 'footnote'
+      ? clipLabel(book, to)
+      : undefined
   const { name, summary } = describe(card, book, printed)
   const type = card.citation || to.kind === 'page' ? 'paper' : to.kind
   const bodyId = 'item-' + card.uid

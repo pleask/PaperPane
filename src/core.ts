@@ -2,7 +2,16 @@
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Pos = { page: number; y: number; x?: number }
 export type Kind =
-  'figure' | 'table' | 'section' | 'appendix' | 'equation' | 'citation' | 'passage' | 'region' | 'page'
+  | 'figure'
+  | 'table'
+  | 'section'
+  | 'appendix'
+  | 'equation'
+  | 'citation'
+  | 'passage'
+  | 'region'
+  | 'footnote'
+  | 'page'
 export type Place = Pos & {
   label: string
   kind: Kind
@@ -57,12 +66,18 @@ export function sourceExcerpt(to: Place): Place {
   return boxes.length ? { ...to, boxes, asPrinted: true } : to
 }
 
+export const footnoteKey = /^(?:h?footnote[.:_-]|_?ftn(?=\d)|fn[.:_-]?)(\d+[a-z]?|[*†‡∗]+)$/i
+
 export function named(key: string, page: number, y: number): Place {
   const [type, ...rest] = key.split('.')
   const no = rest.join('.')
   let kind: Kind = 'page',
     label = 'Page ' + (page + 1)
-  if (/^fig(ure)?/i.test(type)) {
+  const footnote = footnoteKey.exec(key)
+  if (footnote) {
+    kind = 'footnote'
+    label = 'Footnote ' + footnote[1]
+  } else if (/^fig(ure)?/i.test(type)) {
     kind = 'figure'
     label = 'Figure ' + no
   } else if (/^tab(le)?/i.test(type)) {
