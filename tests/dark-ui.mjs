@@ -91,7 +91,7 @@ try {
     (w) => document.querySelector('.mainview [data-page="2"] canvas[data-dark]')?.width > w,
     width,
   )
-  assert.equal(await input.inputValue(), '2')
+  await page.waitForFunction(() => document.querySelector('#page-input')?.value === '2')
   await page.keyboard.press('Control+n')
   assert.equal(await page.locator('.note-editor .note-source').innerText(), 'p. 2')
   await page.getByRole('button', { name: 'Done', exact: true }).click()
@@ -100,8 +100,9 @@ try {
     width,
   )
   assert.ok(Math.abs((await main.evaluate((el) => el.scrollTop)) - pos) <= 1)
-  // Even if a new page scrolls into view, retain the in-progress jump.
-  await input.fill('4')
+  // Scrolling can update the counter between focus and the first key.
+  // The new number should replace the selection, never append to it.
+  await input.focus()
   await main.evaluate((el) => {
     el.scrollTop = 0
   })
@@ -109,6 +110,7 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('.progresscount')?.textContent?.trim().startsWith('1 /'),
   )
+  await input.press('4')
   assert.equal(await input.inputValue(), '4')
   await input.press('Escape')
   assert.equal(await input.inputValue(), '1')

@@ -101,7 +101,12 @@ export function Pages({ book, page, go }: { book: Paper; page: number; go: (n: n
         id="page-input"
         aria-label="Go to page"
         value={v}
-        onFocus={(e) => e.target.select()}
+        onFocus={(e) => {
+          // The scroll counter updates after the paper settles. Hold the
+          // selected number steady until the reader finishes typing.
+          setDraft(e.currentTarget.value)
+          e.currentTarget.select()
+        }}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
