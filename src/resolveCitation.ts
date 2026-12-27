@@ -1,4 +1,5 @@
 import type { Place } from './core.ts'
+import { publication } from '../desktop/publications.mjs'
 import type { Paper, Source } from './paper.ts'
 import { confirmsTitle } from './identity.ts'
 import { load, native, save, stored, type IndexLimit, type LookupUpdate } from './platform.ts'
@@ -9,6 +10,7 @@ export type CitationOptions = {
   obtain: (source: Source) => Promise<Paper>
   indexed: (book: Paper) => Promise<void>
   token?: string
+  arxivHint?: string
   signal?: AbortSignal
   active?: () => boolean
   file?: Promise<Source>
@@ -42,6 +44,7 @@ export async function resolveCitation(
     obtain,
     indexed,
     token = crypto.randomUUID(),
+    arxivHint,
     signal,
     active,
     file,
@@ -140,6 +143,22 @@ export async function resolveCitation(
         failure ?? Error('This reference has no supported link or reliable title for a public lookup.')
       )
     const { title, ...hint } = match
+    // A lookup plan can recognise a citation whose bibliography entry
+    // has a title but no link. Check the actual PDF before saving a match.
+    if (!entry.publication && arxivHint && /^\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}$/.test(arxivHint)) {
+      const proposed = publication('https://arxiv.org/abs/' + arxivHint)
+      if (proposed) {
+        check()
+        onStatus?.({ message: 'Checking a possible arXiv copy…' })
+        try {
+          const target = await open(await native.publication(proposed.url, undefined, token))
+          await verify(target, title)
+          return remember(target)
+        } catch {
+          check()
+        }
+      }
+    }
     // A DOI may describe the proceedings entry with no available PDF,
     // even when a preprint with its own identifier is available by title.
     if (!entry.publication && !entry.key?.startsWith('background:') && native.lookupTitle) {

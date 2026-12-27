@@ -48,7 +48,7 @@ export function useExplanation(
     }
     const report = (study: Research) => {
       if (controller.signal.aborted) return
-      if (study.status === 'complete' && study.findings.length) {
+      if (study.status === 'complete' && study.findings.length && !study.limitation) {
         if (cache.current.size >= 18) cache.current.delete(cache.current.keys().next().value!)
         cache.current.set(key, study)
       }

@@ -272,8 +272,21 @@ function* candidates(book: Paper): Generator<Candidate> {
   }
 }
 
+// PDF text layers often separate a subscript from its symbol. A lookup
+// may spell the same variable as alpha_1, α1 or α ₁. Keep the printed text
+// and its page geometry intact and normalise only the index.
+const greek = new Map(
+  'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega'
+    .split(' ')
+    .map((name, i) => [name, 'αβγδεζηθικλμνξοπρστυφχψω'[i]]),
+)
+const notation = (value: string) =>
+  normal(value)
+    .toLowerCase()
+    .replace(/\b([a-z]+)(?=[ _{]*\d)/g, (word) => greek.get(word) ?? word)
+    .replace(/([α-ω])\s*_?\s*\{?(\d+)\}?/gu, '$1$2')
 const tokenize = (text: string) =>
-  terms(text).map((t) =>
+  terms(notation(text)).map((t) =>
     t.length > 5
       ? t.replace(/(?:ing|ed|s)$/, '')
       : t.length > 3 && !/ss$/.test(t)
@@ -312,7 +325,12 @@ export const labels = (s: string) =>
 
 // Rank only local PDF content. The caller may ask a model to select an item,
 // but its text, location, linked references and surrounding section stay paired.
-export function evidenceFor(book: Paper, query: string, limit: number): Evidence[] {
+export function evidenceFor(
+  book: Paper,
+  query: string,
+  limit: number,
+  purpose: 'question' | 'explanation' = 'question',
+): Evidence[] {
   if (!query.trim() || !Number.isFinite(limit) || limit < 1) return []
   const index = cache.get(book) ?? build(book)
   if (book.ready) cache.set(book, index)
@@ -323,7 +341,12 @@ export function evidenceFor(book: Paper, query: string, limit: number): Evidence
   const codes = (q.match(/\b[a-z]{1,3}\d{1,3}\b/g) ?? [])
     .slice(0, 16)
     .map((code) => new RegExp('^' + code + '\\b', 'im'))
-  const requested = q.match(/\b(figures?|equations?|tables?)\b/)?.[1]?.replace(/s$/, '')
+  // A search for the meaning of notation may include the word
+  // "equations". That is not a request to show every numbered equation.
+  const requested =
+    purpose === 'explanation'
+      ? undefined
+      : q.match(/\b(figures?|equations?|tables?)\b/)?.[1]?.replace(/s$/, '')
   const inventory =
     /\b(?:which|what|list|name|enumerate)\b/.test(q) &&
     /\b(?:tested|compared|evaluated|studied|used)\b/.test(q)
@@ -497,9 +520,18 @@ export function evidenceFor(book: Paper, query: string, limit: number): Evidence
     }
     return { score, e }
   })
-  return ranked
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map(({ e }) => e)
+  const hits = ranked.filter((x) => x.score > 0).sort((a, b) => b.score - a.score)
+  if (purpose !== 'explanation') return hits.slice(0, limit).map(({ e }) => e)
+  // A block of aligned equations often has several destinations covering
+  // the same lines. Leave room for the surrounding derivation and prose.
+  const seen = new Set<string>()
+  const distinct: Evidence[] = []
+  for (const { e } of hits) {
+    const key = e.to.page + ':' + e.text.slice(0, 180)
+    if (seen.has(key)) continue
+    seen.add(key)
+    distinct.push(e)
+    if (distinct.length >= limit) break
+  }
+  return distinct
 }

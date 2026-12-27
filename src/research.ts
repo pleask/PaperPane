@@ -11,6 +11,7 @@ import type {
   Answer,
   AnswerInput,
   EvidenceItem,
+  Plan,
   PlanSource,
   Research,
   ResearchSource,
@@ -211,9 +212,9 @@ async function imagesFor(rows: Entry[], ctx: Context, max: number) {
   return visuals
 }
 
-// Only short terms can trigger the additional lookup. Questions, numbers and
-// arbitrary highlighted passages continue to use their own document.
-function isTerm(term: string) {
+// Any selection can need a cited source. Only short, named concepts
+// can prompt a search for a paper outside the current bibliography.
+function canSuggestBackground(term: string) {
   return (
     term.length <= 72 &&
     term.split(' ').length <= 7 &&
@@ -221,9 +222,13 @@ function isTerm(term: string) {
     /^[\p{L}\p{M}\d +–\-‐'’()]+$/u.test(term)
   )
 }
-function missingDefinition(answer: Answer) {
-  if (!answer.findings.length) return true
-  const explanation = answer.findings.map((f) => f.answer).join(' ')
+function missingDefinition(answer: Answer, allowPartial = false) {
+  if (!answer.findings.length || (!allowPartial && answer.limitation.trim())) return true
+  const explanation = answer.findings
+    .map((f) => f.answer)
+    .join(' ')
+    .trim()
+  if (!explanation) return true
   return /\b(no (?:further |additional |more )?(?:details?|information|explanation|definition)|(?:not|isn’t|isn't|doesn’t|doesn't) (?:further )?(?:defin|explain|describ|specif)|(?:only|merely) (?:mentions?|names?|lists?|refers to))\w*/i.test(
     explanation,
   )
@@ -318,6 +323,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   const baseGroups = [anchor, home, ...sides, ...open]
   const local = chooseEvidence(baseGroups, 52000, 60)
   const targets: TargetQuery[] = []
+  const arxivHints = new Map<string, string>()
   const warnings: string[] = []
   if ((ctx.sidebar?.length ?? 0) > cards.length && !base.explain)
     warnings.push('This sidebar is large. I prioritised the newest and most relevant items.')
@@ -376,13 +382,21 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   }
   const records: ResearchSource[] = []
   const groups = new Map<string, Entry[]>()
+  const sourceEntries = (paper: Paper, t: TargetQuery) => {
+    const candidates = base.explain
+      ? evidenceFor(paper, normal(t.query), 8, 'explanation')
+      : evidenceFor(paper, normal(t.query), targets.length > 8 ? 4 : 6)
+    return scoped(paper, candidates).map((e) => entry(e, t.id))
+  }
   const progress = () => {
     const n = records.filter((r) => r.status === 'ready' || r.status === 'unavailable').length
+    const searching = records.find((r) => r.status === 'searching')
     const partial = targets.flatMap(({ id }) => groups.get(id)?.slice(0, 1) ?? [])
     publish({
-      progress: records.some((r) => r.ref.key?.startsWith('background:') && r.status === 'searching')
-        ? 'Looking for the original paper…'
-        : 'Checking cited papers · ' + n + ' of ' + targets.length,
+      progress:
+        base.explain && searching
+          ? 'Checking ' + refLabel(searching.ref) + '…'
+          : 'Checking cited papers · ' + n + ' of ' + targets.length,
       sources: records.slice(),
       evidence: [...partial, ...home.slice(0, 2)].map((e) => e.item),
     })
@@ -403,19 +417,30 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
         records[index] = { ...records[index], status: 'searching' }
         progress()
         try {
-          const sourceSignal = AbortSignal.any([signal, AbortSignal.timeout(34000)])
+          const sourceSignal = AbortSignal.any([
+            signal,
+            AbortSignal.timeout(base.explain ? 55000 : 34000),
+          ])
           const paper = await resolveCitation(
             { book: originals.get(t.id)!.owner, to: ref },
-            { books: ctx.books, indexed: ctx.indexed, obtain: ctx.obtain, signal: sourceSignal },
+            {
+              books: ctx.books,
+              indexed: ctx.indexed,
+              obtain: ctx.obtain,
+              signal: sourceSignal,
+              arxivHint: arxivHints.get(t.id),
+              onStatus: base.explain
+                ? ({ message }) => publish({ progress: refLabel(ref) + ' · ' + message })
+                : undefined,
+            },
           )
+          if (base.explain) publish({ progress: 'Searching ' + refLabel(ref) + ' for an explanation…' })
           await ctx.indexed(paper)
           signal.throwIfAborted()
-          const candidates = evidenceFor(paper, normal(t.query), targets.length > 8 ? 4 : 6)
-          if (!candidates.length) throw Error('Couldn’t find a relevant passage in this PDF.')
-          groups.set(
-            t.id,
-            scoped(paper, candidates).map((e) => entry(e, t.id)),
-          )
+          const candidates = sourceEntries(paper, t)
+          if (!candidates.length && !base.explain)
+            throw Error('Couldn’t find a relevant passage in this PDF.')
+          groups.set(t.id, candidates)
           records[index] = { ...records[index], status: 'ready', bookId: paper.id }
         } catch (e) {
           signal.throwIfAborted()
@@ -464,6 +489,10 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       ...request,
       ...frame(rows),
       explain: base.explain,
+      nearby:
+        base.explain && base.follow && !records.length && base.anchor
+          ? references.filter((r) => rows[0].data.refs.includes(r.id)).slice(0, 8)
+          : undefined,
       visuals,
       evidence: rows.map((e) => e.data),
       sources: records.map((r, i) => ({
@@ -509,45 +538,115 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   let rows = collect()
   let answer = await answerFrom(rows)
   const term = normal(selected || '')
-  if (base.explain && base.follow && isTerm(term) && missingDefinition(answer)) {
-    publish({ progress: 'Looking for a definition in the references…', preview: undefined })
+  const allowBackground = canSuggestBackground(term)
+  const topic = shorten(term, 160)
+  const refresh = async () => {
+    await retrieve()
+    const more = collect()
+    if (!more.some((e) => !rows.some((prev) => prev.data.id === e.data.id))) return
+    const updated = await answerFrom(more)
+    // A broader search can still return less evidence than the first one.
+    // Keep a useful, cited partial answer if the second pass draws a blank.
+    if (missingDefinition(updated, true) && !missingDefinition(answer, true)) return
+    rows = more
+    answer = updated
+  }
+  // When the local pass identifies a specific linked method, open that
+  // reference immediately. Keep the broader search for ambiguous cases.
+  const lead = answer.lookup
+  if (
+    base.explain &&
+    base.follow &&
+    term &&
+    lead &&
+    !targets.length &&
+    rows[0]?.data.refs.includes(lead.id) &&
+    originals.has(lead.id) &&
+    missingDefinition(answer)
+  ) {
+    if (lead.arxiv) arxivHints.set(lead.id, lead.arxiv)
+    targets.push({ id: lead.id, topic, query: normal(lead.query + ' ' + topic).slice(0, 420) })
+    publish({ preview: undefined })
+    await refresh()
+  }
+  if (
+    base.explain &&
+    base.follow &&
+    term &&
+    (references.length || allowBackground) &&
+    missingDefinition(answer)
+  ) {
+    // A unique citation on the same printed line is still usable if the
+    // planner returns no reference or times out. Avoid guessing among many.
+    const surrounding = local[0]?.item.to.boxes ?? []
+    const lines = surrounding.filter((line) =>
+      base.anchor?.boxes?.some(
+        (b) => Math.abs(line.y + line.h / 2 - b.y - b.h / 2) < 0.75 * Math.max(line.h, b.h),
+      ),
+    )
+    const linked =
+      base.anchor && focus && lines.length ? refsFor(focus.sheets[base.anchor.page], lines) : []
+    const adjacent = linked.length === 1 && focus ? ids.get(refKey(focus.id, linked[0])) : undefined
+    publish({ progress: 'Checking which paper explains this…', preview: undefined })
     try {
-      const plan = await withToken(signal, (token) =>
-        bridge.planResearch(
-          {
-            ...request,
-            definition: true,
-            references,
-            outline: [],
-            evidence: local.map((e) => e.data),
-          },
-          token,
-        ),
-      )
-      const background = plan.backgroundTitle?.trim() || ''
-      const matched =
-        background &&
-        [...originals].find(([, { ref }]) => titleKey(ref.paperTitle) === titleKey(background))
-      const query = normal(term + ' ' + plan.query).slice(0, 405)
-      if (plan.query) home.push(...entries(scoped(book, evidenceFor(book, query, 5))))
-      const suggestions = [...plan.targets]
-      if (matched) suggestions.unshift({ id: matched[0], topic: term, query })
-      for (const target of suggestions.slice(0, 3)) {
-        if (targets.length >= 2) break
-        if (originals.has(target.id) && !targets.some((t) => t.id === target.id))
-          targets.push({ ...target, query: normal(term + ' ' + target.query).slice(0, 420) })
+      let plan: Plan
+      try {
+        plan = await withToken(signal, (token) =>
+          bridge.planResearch(
+            {
+              ...request,
+              ...frame(local),
+              definition: true,
+              gap: shorten(answer.limitation || answer.findings[0]?.answer || '', 460),
+              references,
+              outline: [],
+              evidence: local.map((e) => e.data),
+            },
+            token,
+          ),
+        )
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!adjacent || targets.length) throw error
+        plan = { query: '', targets: [] }
       }
-      const refresh = async () => {
-        await retrieve()
-        const more = collect()
-        if (!more.some((e) => !rows.some((prev) => prev.data.id === e.data.id))) return
-        rows = more
-        answer = await answerFrom(rows)
+      const proposed = plan.backgroundTitle?.trim() || ''
+      const matched =
+        proposed && references.find((r) => r.title && titleKey(r.title) === titleKey(proposed))
+      const background = allowBackground && !matched ? proposed : ''
+      const query = normal(plan.query + ' ' + topic).slice(0, 420)
+      if (plan.query) home.push(...entries(scoped(book, evidenceFor(book, query, 5, 'explanation'))))
+      const suggestions = [...plan.targets]
+      if (matched) {
+        if (plan.arxiv) arxivHints.set(matched.id, plan.arxiv)
+        if (!suggestions.some((t) => t.id === matched.id))
+          suggestions.unshift({ id: matched.id, topic, query: plan.query })
+      }
+      if (!suggestions.length && !background && adjacent && !targets.length) {
+        suggestions.push({ id: adjacent, topic, query: plan.query || answer.limitation || topic })
+      }
+      for (const target of suggestions) {
+        if (!originals.has(target.id)) continue
+        const next = { ...target, query: normal(target.query + ' ' + topic).slice(0, 420) }
+        const index = targets.findIndex((t) => t.id === target.id)
+        if (index < 0) {
+          if (targets.length < 2) targets.push(next)
+          continue
+        }
+        // The first passages may only mention the term. Search the open
+        // PDF again with the more specific query, without redownloading it.
+        const sourceId = records[index]?.bookId
+        const paper = sourceId && ctx.books.get(sourceId)
+        if (paper) {
+          const prior = groups.get(target.id) ?? []
+          const hits = sourceEntries(paper, next)
+          if (hits.length) groups.set(target.id, [...hits, ...prior])
+        }
       }
       // Avoid a second pass over the same text when the only new lead
       // is a background paper. Include any extra local hits with that PDF.
-      if (targets.length > records.length || !background || matched) await refresh()
-      if (!matched && background && missingDefinition(answer)) {
+      if (targets.length > records.length || !background) await refresh()
+      if (background && missingDefinition(answer)) {
         const ref = backgroundPaper(
           background,
           term,
@@ -565,12 +664,22 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       signal.throwIfAborted()
       warnings.push('The additional source lookup failed. ' + shorten(explain(error), 150))
     }
-    if (missingDefinition(answer)) {
-      const checked = groups.size > 0 ? 'the papers I could check' : 'this paper'
+    if (missingDefinition(answer, true)) {
+      const checked = records.filter((r) => r.status === 'ready').map((r) => refLabel(r.ref))
+      const failed = records.filter(
+        (r) => r.status === 'unavailable' && !r.ref.key?.startsWith('background:'),
+      )
+      const limitation = checked.length
+        ? 'I checked ' +
+          checked.join(' and ') +
+          ' but couldn’t verify an explanation for this selection.'
+        : 'I couldn’t verify an explanation in this paper.'
       answer = {
         summary: '',
         findings: [],
-        limitation: 'I couldn’t verify a definition in ' + checked + '.',
+        limitation: failed.length
+          ? limitation + ' I couldn’t open ' + failed.map((r) => refLabel(r.ref)).join(' or ') + '.'
+          : limitation,
       }
     }
   }

@@ -358,3 +358,29 @@ test('a rate limit gives a retry time when signed out without preventing an auto
     ['open', source.id],
   ])
 })
+
+test('a suggested preprint for a title-only citation needs a matching printed heading', async () => {
+  for (const match of [true, false]) {
+    const { calls, options, request, target } = fixture(
+      'Ashish Vaswani et al. ' + title + '. In NIPS, 2017.',
+    )
+    const candidate = {
+      ...target,
+      id: 'suggestion',
+      sheets: [{ rows: [row(match ? title : 'An Unrelated Study of Documents')] }],
+    }
+    options.books.set(candidate.id, candidate)
+    bridge.publication = async (url) => {
+      calls.push(['suggested', url])
+      return { id: candidate.id, name: 'suggested.pdf' }
+    }
+    const found = await resolveCitation(request, { ...options, arxivHint: '1706.03762' })
+    assert.equal(found, match ? candidate : target)
+    assert.deepEqual(calls[0], ['suggested', 'https://arxiv.org/pdf/1706.03762'])
+    assert.deepEqual(
+      calls.slice(1).map(([action]) => action),
+      match ? [] : ['title', 'agent', 'open'],
+    )
+    assert.equal(saved.get('source:reader:cite.vaswani2017attention'), JSON.stringify(found.id))
+  }
+})

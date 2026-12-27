@@ -12,6 +12,7 @@ first.drawText('A short note on image retrieval', { x: 60, y: 720, size: 22 })
 first.drawText('We compared CLIP with our image search baseline. [1]', { x: 60, y: 660, size: 13 })
 first.drawText('Other experiments used PICT and TARGET.', { x: 60, y: 635, size: 13 })
 first.drawText('We also tested DELAY and MISSING.', { x: 60, y: 610, size: 13 })
+first.drawText('[1] We set b1 = 0.9, b2 = 0.999, with a batch of 64.', { x: 60, y: 556, size: 13 })
 first.drawText('References', { x: 60, y: 500, size: 16 })
 first.drawText('[1] Smith, A. et al. ' + title + '.', { x: 60, y: 465, size: 10 })
 first.drawText('Proceedings of a synthetic conference, 2021. arXiv:2103.00020.', {
@@ -30,7 +31,17 @@ const link = main.context.obj({
   Border: [0, 0, 0],
   Dest: key,
 })
-first.node.set(PDFName.of('Annots'), main.context.obj([main.context.register(link)]))
+const inline = main.context.obj({
+  Type: 'Annot',
+  Subtype: 'Link',
+  Rect: [60, 554, 75, 570],
+  Border: [0, 0, 0],
+  Dest: key,
+})
+first.node.set(
+  PDFName.of('Annots'),
+  main.context.obj([main.context.register(link), main.context.register(inline)]),
+)
 async function source(title, term) {
   const doc = await PDFDocument.create()
   doc.setTitle(title)
@@ -41,7 +52,9 @@ async function source(title, term) {
     page.drawText(
       i === 12
         ? term + ' learns how to match images with text.'
-        : 'The protocol compares each photograph.',
+        : i === 15 && term === 'CLIP'
+          ? 'The decay rates control moving averages.'
+          : 'The protocol compares each photograph.',
       { x: 68, y: 680 - i * 14, size: 11 },
     )
     page.drawText('An unrelated column must stay outside.', { x: 322, y: 680 - i * 14, size: 11 })
@@ -85,8 +98,19 @@ try {
         command: () => {},
         changed: () => {},
         onOpen: () => {},
-        planResearch: async ({ definition, references, selected, evidence }, token) => {
+        planResearch: async ({ definition, references, selected, evidence, gap: missing }, token) => {
           events.push(['plan', selected, definition])
+          if (selected === '0.9') throw Error('Planner timeout')
+          if (/^b[12] =/.test(selected)) {
+            const ref = references.find((r) => r.title === title)
+            if (!missing?.includes('control') || !evidence[0].refs.includes(ref.id))
+              throw Error('Missing source lead')
+            return {
+              query: 'settings',
+              targets: [{ id: ref.id, query: 'decay rates moving averages', topic: 'rates' }],
+              backgroundTitle: title,
+            }
+          }
           if (selected === 'DELAY') {
             window.demo.token = token
             return new Promise((resolve) => {
@@ -113,7 +137,49 @@ try {
           events.push(['search', title])
           return file('extra')
         },
-        answerResearch: async ({ selected, evidence }) => {
+        answerResearch: async ({ selected, evidence, nearby }) => {
+          if (/^b[12] =/.test(selected) || ['0.999', '0.9'].includes(selected)) {
+            const source = evidence.find((e) => e.source !== 'main' && e.text.includes('decay rates'))
+            events.push(['settings', selected, !!source])
+            if (source)
+              return {
+                summary: '',
+                findings: [
+                  {
+                    heading: '',
+                    answer: 'These decay rates control the moving averages.',
+                    evidence: [source.id],
+                  },
+                ],
+                limitation: selected.includes('batch') ? 'This source does not explain batch size.' : '',
+              }
+            if (selected === 'b2 = 0.999') {
+              const ref = nearby?.find((r) => r.title === title)
+              if (!ref) throw Error('Missing linked PDF')
+              return {
+                ...gap,
+                limitation: 'What do the settings control?',
+                lookup: { id: ref.id, query: 'unmatchedkeyword', arxiv: '' },
+              }
+            }
+            if (selected === '0.999') {
+              const ref = nearby?.find((r) => r.title === title)
+              if (!ref) return gap
+              return { ...gap, lookup: { id: ref.id, query: 'decay rates moving averages', arxiv: '' } }
+            }
+            if (selected === '0.9') return { ...gap, limitation: 'What do the decay rates control?' }
+            return {
+              summary: '',
+              findings: [
+                {
+                  heading: '',
+                  answer: 'The excerpts give the parameter values but do not explain what they control.',
+                  evidence: [evidence[0].id],
+                },
+              ],
+              limitation: '',
+            }
+          }
           const original = evidence.find((e) => e.source !== 'main' && e.text.includes(selected))
           events.push(['answer', selected, !!original])
           if (!original && selected === 'CLIP')
@@ -211,12 +277,42 @@ try {
   assert.ok((await calls()).some((e) => e[0] === 'cancel' && e[1]))
   assert.equal((await calls()).filter((e) => e[0] === 'search').length, 1)
   await page.keyboard.press('Escape')
+  // Include a missed first search inside the PDF, a direct nearby
+  // source, a planner timeout and a selection with partial support.
+  for (const text of [
+    'b1 = 0.9, b2 = 0.999,',
+    'b2 = 0.999',
+    '0.999',
+    '0.9',
+    'b1 = 0.9, b2 = 0.999, with a batch of 64.',
+  ]) {
+    const before = (await calls()).length
+    await highlight(text)
+    await done()
+    assert.match(await popup.innerText(), /decay rates control the moving averages/)
+    if (text.includes('batch')) assert.match(await popup.innerText(), /does not explain batch size/)
+    assert.match(await popup.locator('.selection-source').innerText(), /p\. 2/)
+    assert.deepEqual((await calls()).slice(before), [
+      ['settings', text, false],
+      ...(text === '0.999' ? [] : [['plan', text, true]]),
+      ['settings', text, true],
+    ])
+    await page.keyboard.press('Escape')
+    await popup.waitFor({ state: 'hidden' })
+  }
   await page.locator('.titlebutton').click()
   await page.getByRole('menuitemcheckbox', { name: 'Look up terms in other papers' }).click()
   const count = (await calls()).length
   await highlight('TARGET')
   await done()
-  assert.deepEqual((await calls()).slice(count), [['answer', 'TARGET', false]])
+  await page.keyboard.press('Escape')
+  await popup.waitFor({ state: 'hidden' })
+  await highlight('0.999')
+  await done()
+  assert.deepEqual((await calls()).slice(count), [
+    ['answer', 'TARGET', false],
+    ['settings', '0.999', false],
+  ])
   assert.deepEqual(externalRequests, [])
   assert.deepEqual(errors, [])
   console.log(

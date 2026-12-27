@@ -8,7 +8,9 @@ Choose **Sign in with ChatGPT** at the bottom of the sidebar. Check whether you 
 
 **After sign-in, automatic explanations are on by default.** When you select a term, the desktop app waits 230 ms before sending the selection and relevant context to GPT-6.1 Terra using your ChatGPT plan. For passages over 120 characters it waits 550 ms. To keep selections local, turn off **Explain selections automatically** in the document title menu before highlighting. You can still click **Explain**.
 
-If the paper uses a term without explaining it, PaperPane checks relevant references and can look online for an original paper. For instance, selecting **CLIP** can bring up the definition in Radford et al. even if the selection stops just before the citation. Papers found independently are labelled **Background**. To limit term lookups to the current PDF, turn off **Look up terms in other papers** in the document title menu.
+If a paper gives a value without explaining what it controls, PaperPane can follow the citation next to it. For example, selecting **β₁ = 0.9, β₂ = 0.999** in the Vision Transformer paper can bring up the update rule in the original Adam paper. Click the source to see the passage as printed or choose **Pin explanation** to keep it alongside the answer.
+
+For short terms such as **CLIP**, PaperPane can also look for an original paper outside the bibliography. These sources are labelled **Background**. To keep explanations within the current PDF, turn off **Look up terms in other papers** in the document title menu.
 
 ## Using the sidebar
 
@@ -76,7 +78,7 @@ The Mac app includes the native [Codex](https://github.com/openai/codex) runtime
 
 Once you’ve signed in with automatic explanations enabled, opening a paper prepares a local Codex process. This starts no model turn and sends no paper content. Each request gets a fresh temporary thread. PaperPane closes the process after five idle minutes or when you quit.
 
-Terra can receive your question, selection, paper title, headings, citation details, excerpts and cropped images. Questions can also include earlier exchanges from this sidebar. Automatic explanations use the selection and its paper without sending the conversation. Selecting a citation can trigger a lookup of that paper. Planning and answering run with web search disabled. For a short term without an adequate explanation, a second pass can check up to two references and suggest one original paper. PaperPane checks the title on a proposed paper before using it. Only a paper title goes to the separate web search. A suggested title alone cannot support a definition.
+Terra can receive your question, selection, paper title, headings, citation details, excerpts and cropped images. Questions can also include earlier exchanges from this sidebar. Automatic explanations use the selection and its paper without sending the conversation. With reference lookup enabled, an explanation can check up to two cited papers, even for a selection of numbers, symbols or several lines of text. If the first passages leave a gap, PaperPane can search the same PDF again using more specific terms. For a short named concept it can also suggest one background paper. PaperPane checks suggested copies against the heading in the PDF. Planning and answering run with web search disabled. A public paper title or identifier can be sent to a publisher or index. Only a paper title goes to the separate web search.
 
 - Questions can be up to 1,400 characters long. PaperPane includes the first 2,400 characters of a selection.
 - PaperPane considers up to 48 sidebar items, favouring recent exchanges and relevant items in longer sessions. Earlier answers share a budget of 20,000 characters.

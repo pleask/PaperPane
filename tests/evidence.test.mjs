@@ -248,3 +248,38 @@ test('generic results questions retain useful evidence even after removing commo
     assert.match(e.text, /rose by three points/)
   }
 })
+
+test('looking up a setting matches split PDF subscripts and preserves the original line', () => {
+  const text = 'The parameters β ₁ and β ₂ control how quickly the two averages decay.'
+  const book = document([
+    sheet([line(text, 0.12), line('A baseline run used a constant learning rate.', 0.45)]),
+  ])
+  for (const query of ['β1 β2', 'beta1 beta2', 'β_1 β_2', 'beta_{1} beta_{2}']) {
+    const [result] = evidenceFor(book, query, 3, 'explanation')
+    assert.equal(result.to.page, 0)
+    assert.equal(result.text, text.normalize('NFKC'))
+    assert.equal(book.sheets[0].rows[0].text, text)
+  }
+})
+
+test('a query about update equations makes room for prose instead of many copies of one equation', () => {
+  const definition = 'The decay parameters control how quickly moving averages respond to new inputs.'
+  const eqs = Array.from({ length: 6 }, (_, i) => ({
+    ...named('equation.' + (i + 1), 1, 0.2 + i * 0.018),
+    x: 0.43,
+  }))
+  const math = eqs.flatMap((eq, i) => [
+    line('a = b + c', eq.y, 0.43, 0.19),
+    line('(' + (i + 1) + ')', eq.y, 0.85, 0.03),
+  ])
+  const book = document([sheet([line(definition, 0.2)]), sheet(math)], eqs)
+  const results = evidenceFor(
+    book,
+    'decay parameters moving averages update equations',
+    3,
+    'explanation',
+  )
+  assert.equal(results[0].text, definition)
+  assert.equal(new Set(results.map((item) => item.text)).size, results.length)
+  assert.equal(evidenceFor(book, 'equations', 1)[0].to.kind, 'equation')
+})

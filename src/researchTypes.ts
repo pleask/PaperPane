@@ -69,6 +69,7 @@ export type ReadingContext = {
 }
 export type PlanInput = ReadingContext & {
   definition?: boolean
+  gap?: string
   question: string
   selected?: string
   title: string
@@ -79,6 +80,7 @@ export type PlanInput = ReadingContext & {
 export type TargetQuery = { id: string; topic: string; query: string }
 export type Plan = { query: string; targets: TargetQuery[]; backgroundTitle?: string; arxiv?: string }
 export type AnswerInput = ReadingContext & {
+  nearby?: PlanSource[]
   explain?: boolean
   question: string
   selected?: string
@@ -87,4 +89,9 @@ export type AnswerInput = ReadingContext & {
   sources: { id: string; name: string; title: string; topic: string; available: boolean }[]
   visuals: { id: string; data: Uint8Array }[]
 }
-export type Answer = { summary: string; findings: Finding[]; limitation: string }
+export type Answer = {
+  summary: string
+  findings: Finding[]
+  limitation: string
+  lookup?: { id: string; query: string; arxiv: string }
+}

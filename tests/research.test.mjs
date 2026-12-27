@@ -132,7 +132,7 @@ test('inline definition previews display answer text only after valid source IDs
   }
   const displayed = []
   const request = async ({ onDelta, schema }) => {
-    assert.deepEqual(schema.required, ['evidence', 'answer', 'limitation'])
+    assert.deepEqual(schema.required, ['evidence', 'answer', 'limitation', 'needsSource'])
     for (const invalid of [
       'a private message',
       '{"question":"injected"',
@@ -198,4 +198,71 @@ test('missing definitions can follow two supplied references and name one backgr
   )
   assert.equal(reply.backgroundTitle, lead)
   assert.equal(reply.arxiv, '')
+})
+
+test('a reported gap for a setting requests its nearby source, even if the model cites a local mention', async () => {
+  const selected = 'β₁ = 0.9, β₂ = 0.999'
+  const payload = {
+    explain: true,
+    selected,
+    question: 'What do these settings mean?',
+    title: 'Example optimisation study',
+    evidence: [
+      {
+        id: 'e1',
+        source: 'main',
+        page: 5,
+        label: 'Selection',
+        section: 'Training',
+        text: 'We train with the optimiser [1], using ' + selected + '.',
+        refs: ['r1'],
+      },
+    ],
+    sources: [],
+    visuals: [],
+    nearby: [
+      { id: 'r1', name: 'Reference 1', title: 'A study of momentum and decay' },
+      { id: 'r2', name: 'Reference 2', title: 'A different study' },
+    ],
+  }
+  const partial = {
+    answer: 'The paper reports two parameter settings.',
+    evidence: ['e1'],
+    limitation: 'What do these decay rates control?',
+    needsSource: true,
+    lookup: { id: 'r1', query: 'momentum exponential averages decay', arxiv: '2202.11111' },
+  }
+  const first = await answerResearch(payload, undefined, async ({ prompt, schema }) => {
+    assert.match(prompt, /each symbol controls/)
+    assert.ok(schema.required.includes('lookup'))
+    assert.doesNotMatch(prompt, /A different study/)
+    return partial
+  })
+  assert.deepEqual(first.findings, [])
+  assert.deepEqual(first.lookup, partial.lookup)
+  const empty = await answerResearch(payload, undefined, async () => ({
+    ...partial,
+    needsSource: false,
+    answer: '',
+    lookup: { ...partial.lookup, id: 'r2' },
+  }))
+  assert.deepEqual(empty.findings, [])
+  assert.equal(empty.lookup, undefined)
+  const unsafe = await answerResearch(payload, undefined, async () => ({
+    ...partial,
+    lookup: { ...partial.lookup, arxiv: 'https://example.org/file' },
+  }))
+  assert.equal(unsafe.lookup.arxiv, '')
+  const local = await answerResearch(payload, undefined, async () => ({
+    ...partial,
+    needsSource: false,
+    limitation: '',
+  }))
+  assert.equal(local.lookup, undefined)
+  assert.equal(local.findings.length, 1)
+  const off = await answerResearch({ ...payload, nearby: undefined }, undefined, async ({ schema }) => {
+    assert.ok(!schema.required.includes('lookup'))
+    return partial
+  })
+  assert.equal(off.lookup, undefined)
 })
