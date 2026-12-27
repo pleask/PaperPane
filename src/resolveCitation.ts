@@ -1,7 +1,7 @@
 import type { Place } from './core.ts'
 import type { Paper, Source } from './paper.ts'
 import { confirmsTitle } from './identity.ts'
-import { load, native, save, stored } from './platform.ts'
+import { load, native, save, stored, type IndexLimit } from './platform.ts'
 import { localTitleMatch, citationMatch } from './references.ts'
 
 export type CitationOptions = {
@@ -105,6 +105,7 @@ export async function resolveCitation(
     if (!native) throw Error('Automatic downloads are available in the desktop app.')
 
     let failure: unknown
+    let limit: IndexLimit | undefined
     if (entry.publication || entry.doi) {
       try {
         const source = await native.publication(entry.publication?.url, entry.doi)
@@ -140,8 +141,9 @@ export async function resolveCitation(
       try {
         const source = await native.lookupTitle(title, token, hint)
         check()
-        if ('publisherDOI' in source) {
-          if (!entry.doi) onPublisher?.(source.publisherDOI)
+        if (!('id' in source)) {
+          limit = source.limit
+          if (!entry.doi && source.publisherDOI) onPublisher?.(source.publisherDOI)
         } else {
           const target = await open(source)
           await verify(target, title)
@@ -156,6 +158,18 @@ export async function resolveCitation(
     check()
     if (native.account && (await native.account.state()).status !== 'signedIn') {
       check()
+      if (limit && limit.retryAt > Date.now()) {
+        const time = new Date(limit.retryAt).toLocaleString(undefined, {
+          dateStyle: 'short',
+          timeStyle: 'medium',
+        })
+        throw Error(
+          limit.service +
+            ' has temporarily limited searches. Retry after ' +
+            time +
+            ', sign in to search with ChatGPT or choose a PDF.',
+        )
+      }
       throw Error('No verified open copy found. Sign in to search with ChatGPT or choose a PDF.')
     }
     check()

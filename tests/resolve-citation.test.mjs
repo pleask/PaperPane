@@ -340,3 +340,21 @@ test('a closed proceedings DOI can still have an open preprint indexed under the
   ])
   assert.deepEqual(progress, ['direct', 'title'])
 })
+
+test('a rate limit gives a retry time when signed out without preventing an automatic signed-in search', async () => {
+  const { calls, request, target, options } = fixture(citation)
+  bridge.account = { state: async () => ({ status: 'signedOut' }) }
+  bridge.lookupTitle = async () => ({ limit: { service: 'OpenAlex', retryAt: Date.now() + 120000 } })
+  await assert.rejects(
+    resolveCitation(request, options),
+    /OpenAlex has temporarily limited searches\. Retry after/,
+  )
+  assert.equal(saved.size, 0)
+  assert.deepEqual(calls, [])
+  bridge.account = { state: async () => ({ status: 'signedIn' }) }
+  assert.equal(await resolveCitation(request, options), target)
+  assert.deepEqual(calls, [
+    ['agent', title, token, undefined],
+    ['open', source.id],
+  ])
+})

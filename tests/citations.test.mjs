@@ -745,7 +745,7 @@ test('arXiv fallback uses a single exact entry and constructs the PDF URL itself
     atom('https://arxiv.org/abs/2104.00987', 'Research &amp; reporting revisited') +
     atom('https://example.org/abs/2104.01234', 'Research &amp; reporting')
   const fake = transport(
-    new Response('slow down', { status: 429 }),
+    new Response('index unavailable', { status: 503 }),
     new Response('<feed>' + wrong + right + '</feed>'),
     new Response(pdf),
   )

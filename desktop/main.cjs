@@ -156,7 +156,7 @@ async function search(token, run) {
   try {
     const file = await run(controller.signal)
     controller.signal.throwIfAborted()
-    if (file?.publisherDOI) return file
+    if (file?.publisherDOI || file?.limit) return file
     return read(remember(file).id)
   } finally {
     searches.delete(token)

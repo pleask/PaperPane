@@ -103,13 +103,39 @@ async function readPDF(url, site, request) {
     clearTimeout(timer)
   }
 }
+
+// Respect the index's Retry-After for this session, including concurrent
+// lookups in a multi-paper answer. PDF links and the other index still work.
+const pausedUntil = new Map()
+class IndexLimit extends Error {
+  constructor(service, retryAt) {
+    super(service + ' has temporarily limited searches.')
+    this.limit = { service, retryAt }
+  }
+}
+
 async function metadata(url, accept, request) {
+  const service = new URL(url).hostname === 'api.openalex.org' ? 'OpenAlex' : 'arXiv'
+  const until = pausedUntil.get(service)
+  if (until > Date.now()) throw new IndexLimit(service, until)
   const response = await request(url, {
     redirect: 'error',
     credentials: 'omit',
     signal: AbortSignal.timeout(10000),
     headers: { Accept: accept, 'User-Agent': `PaperPane/${version} (user-initiated lookup)` },
   })
+  const retry = response.headers?.get('retry-after')
+  if (response.status === 429 || (response.status === 503 && retry)) {
+    const now = Date.now()
+    const at = /^\d+$/.test(retry ?? '') ? now + Number(retry) * 1000 : Date.parse(retry || '')
+    const retryAt = Math.max(
+      pausedUntil.get(service) || 0,
+      Number.isFinite(at) && at <= 8.64e15 ? at : now + 60000,
+    )
+    pausedUntil.set(service, retryAt)
+    await response.body?.cancel().catch(() => {})
+    throw new IndexLimit(service, retryAt)
+  }
   if (!response.ok || !response.body) throw Error('No record')
   const pieces = []
   let size = 0
@@ -179,7 +205,7 @@ async function lookupTitle(title, cache, request = fetch, hint, onPublisher) {
     select: 'doi,locations,title,authorships,publication_year',
     per_page: '5',
   })
-  const response = await openAlex('?' + params, request).catch(() => null)
+  const response = await openAlex('?' + params, request)
   if (!Array.isArray(response?.results)) throw Error('Couldn’t search OpenAlex.')
   const exact = response.results.filter((row) => titleKey(row?.title) === titleKey(title))
   if (!exact.length) throw Error('No exact title match on OpenAlex.')
@@ -286,13 +312,14 @@ let queue = Promise.resolve()
 let nextQuery = 0
 async function resolveTitle(title, cache, request = fetch, hint) {
   if (!safeTitle(title, title)) throw Error('Enter the full title of the paper.')
-  let publisherDOI
+  let publisherDOI, limit
   try {
     return await lookupTitle(title, cache, request, hint, (id) => {
       publisherDOI = id
     })
   } catch (error) {
     if (error instanceof AmbiguousTitle || error.name === 'AbortError') throw error
+    if (error instanceof IndexLimit) limit = error.limit
   }
   const query = queue.then(async () => {
     const wait = nextQuery - Date.now()
@@ -316,7 +343,11 @@ async function resolveTitle(title, cache, request = fetch, hint) {
   try {
     return await fetchSource(await query, cache, request)
   } catch (error) {
-    if (publisherDOI && error.name !== 'AbortError') return { publisherDOI }
+    if (error.name === 'AbortError') throw error
+    if (error instanceof IndexLimit && (!limit || error.limit.retryAt < limit.retryAt))
+      limit = error.limit
+    if (limit) return { publisherDOI, limit }
+    if (publisherDOI) return { publisherDOI }
     throw error
   }
 }

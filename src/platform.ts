@@ -1,5 +1,6 @@
 import type { PlanInput, Plan, AnswerInput, Answer } from './researchTypes.ts'
 import type { Source } from './paper.ts'
+export type IndexLimit = { service: 'OpenAlex' | 'arXiv'; retryAt: number }
 export type Recent = { id: string; name: string }
 export type AccountState = {
   status: 'checking' | 'signedOut' | 'pending' | 'signedIn' | 'signingOut'
@@ -23,7 +24,7 @@ interface Bridge {
     title: string,
     token: string,
     hint: { author?: string; coauthor?: string; year?: number },
-  ) => Promise<Source | { publisherDOI: string }>
+  ) => Promise<Source | { publisherDOI?: string; limit?: IndexLimit }>
   recent: () => Promise<Recent[]>
   read: (id: string) => Promise<Source>
   dropped: (f: File) => Promise<Source>
