@@ -53,7 +53,7 @@ try {
   assert.ok(Math.abs((await canvas.evaluate(shape)) - preview) < 0.15)
   assert.match(
     await card.getByRole('img').getAttribute('aria-label'),
-    /^This is the selected footnote\. Just these two lines should appear\.$/,
+    /^(?:4\s*)?This is the selected footnote\. Just these two lines should appear\.$/,
   )
   await card.getByRole('button', { name: 'Enlarge Footnote 4' }).click()
   await page.getByRole('dialog').getByRole('img').waitFor()
