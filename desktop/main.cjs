@@ -154,7 +154,11 @@ async function search(token, run) {
   const controller = new AbortController()
   searches.set(token, controller)
   try {
-    const file = await run(controller.signal)
+    function status(message, received, total) {
+      if (!controller.signal.aborted && searches.get(token) === controller)
+        send('lookup-progress', { token, message, received, total })
+    }
+    const file = await run(controller.signal, status)
     controller.signal.throwIfAborted()
     if (file?.publisherDOI || file?.limit) return file
     return read(remember(file).id)
@@ -164,8 +168,8 @@ async function search(token, run) {
 }
 handle('find-paper', async (title, token, skipSite) => {
   requireAccount()
-  return search(token, async (signal) => {
-    const result = await findPaper({ title, skipSite }, signal)
+  return search(token, async (signal, status) => {
+    const result = await findPaper({ title, skipSite }, signal, status)
     signal.throwIfAborted()
     return resolvePaper(
       result.url,
@@ -176,12 +180,13 @@ handle('find-paper', async (title, token, skipSite) => {
           ...opts,
           signal: AbortSignal.any([opts.signal, signal]),
         }),
+      status,
     )
   })
 })
 handle('cancel-lookup', (token) => searches.get(token)?.abort())
 handle('paper-title', (title, token, hint) =>
-  search(token, (signal) =>
+  search(token, (signal, status) =>
     resolveTitle(
       title,
       path.join(app.getPath('userData'), 'Sources'),
@@ -190,17 +195,25 @@ handle('paper-title', (title, token, hint) =>
         return net.fetch(address, { ...options, signal: AbortSignal.any([signal, options.signal]) })
       },
       hint,
+      status,
     ),
   ),
 )
-handle('publication', async (url, doi) => {
-  const file = await resolvePaper(
-    url,
-    doi,
-    path.join(app.getPath('userData'), 'Sources'),
-    (address, options) => net.fetch(address, options),
-  )
-  return read(remember(file).id)
+handle('publication', async (url, doi, token) => {
+  const open = (signal, status) =>
+    resolvePaper(
+      url,
+      doi,
+      path.join(app.getPath('userData'), 'Sources'),
+      (address, options) =>
+        net.fetch(
+          address,
+          signal ? { ...options, signal: AbortSignal.any([signal, options.signal]) } : options,
+        ),
+      status,
+    )
+  if (token !== undefined) return search(token, open)
+  return read(remember(await open()).id)
 })
 handle('clear', () => {
   library = library.filter((f) => f.path === watch)

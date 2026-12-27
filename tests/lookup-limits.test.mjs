@@ -69,3 +69,27 @@ test('an HTTP date on the arXiv index still permits direct paper links', async (
   assert.deepEqual(second.limit, first.limit)
   assert.deepEqual(calls, ['api.openalex.org', 'export.arxiv.org', 'arxiv.org', 'api.openalex.org'])
 })
+
+test('lookup reports the actual service, cached file and bytes without disclosing search terms', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10800000 })
+  const dir = await mkdtemp(join(tmpdir(), 'paperpane-progress-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const link = 'https://aclanthology.org/2024.acl-long.17.pdf'
+  const events = []
+  const report = (...args) => events.push(args)
+  const request = async (url) =>
+    url === link
+      ? new Response(pdf, { headers: { 'content-length': String(pdf.length) } })
+      : Response.json({ results: [{ title, locations: [{ pdf_url: link }] }] })
+  const path = await resolveTitle(title, dir, request, undefined, report)
+  assert.equal(await readFile(path, 'utf8'), pdf)
+  assert.match(events[0][0], /OpenAlex/)
+  assert.ok(
+    events.some(
+      ([text, size, total]) => text.includes('ACL Anthology') && size === pdf.length && total === size,
+    ),
+  )
+  assert.ok(!JSON.stringify(events).includes(title))
+  await resolvePaper(link, undefined, dir, request, report)
+  assert.match(events.at(-1)[0], /saved PDF/)
+})

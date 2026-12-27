@@ -37,6 +37,7 @@ function mockCli(t, options = {}) {
           options.abort()
           return
         }
+        for (const chunk of options.events ?? []) proc.stdout.write(chunk)
         const out = args[args.indexOf('--output-last-message') + 1]
         fs.writeFileSync(out, options.raw ?? JSON.stringify(options.reply ?? { title, url }))
       }
@@ -287,4 +288,25 @@ test('a follow-up uses the same scoped context during planning and answering wit
     /Unknown bibliography owner/,
   )
   assert.equal(calls.length, n)
+})
+
+test('citation status uses only search events, even across fragmented CLI output', async (t) => {
+  const calls = mockCli(t, {
+    events: [
+      'diagnostic\n{"type":"turn.started"}\n{"type":"item.st',
+      'arted","item":{"type":"web_search","query":"private"}}\n',
+      '{"type":"item.completed","item":{"type":"agent_message","text":"sensitive"}}\n',
+      '{"type":"item.completed","item":{"type":"web_search","id":"secret"}}\n',
+    ],
+  })
+  const updates = []
+  await findPaper(citation, undefined, (message) => updates.push(message))
+  assert.ok(calls[1].args.includes('--json'))
+  assert.deepEqual(updates, [
+    'Starting a search with Terra…',
+    'Terra is looking for an open copy…',
+    'Terra is searching academic sites…',
+    'Terra is reviewing the search results…',
+    'Checking the link Terra found…',
+  ])
 })

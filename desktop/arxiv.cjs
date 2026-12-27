@@ -14,7 +14,7 @@ async function fetchPaper(id, cache, request = fetch) {
   return fetchSource('https://arxiv.org/pdf/' + id, cache, request)
 }
 // Only accept endpoints we can independently reconstruct. The URL in a PDF is never fetched verbatim.
-async function fetchSource(url, cache, request = fetch) {
+async function fetchSource(url, cache, request = fetch, status) {
   const item = publication(url)
   if (!item || item.url !== url) throw Error('Unsupported paper link.')
   const { site, id } = item
@@ -23,25 +23,43 @@ async function fetchSource(url, cache, request = fetch) {
       ? 'arXiv-' + id
       : site.replace(' ', '-') + '-' + createHash('sha256').update(url).digest('hex').slice(0, 24)
   const target = join(cache, name + '.pdf')
-  if (inflight.has(target)) return inflight.get(target)
-  const task = download(item, target, cache, request).finally(() => inflight.delete(target))
-  inflight.set(target, task)
-  return task
+  // Readers of the same pending file share its transfer and its byte counts.
+  const pending = inflight.get(target)
+  if (pending) {
+    if (status) pending.listeners.add(status)
+    if (pending.latest) status?.(...pending.latest)
+    return pending.task
+  }
+  const job = { listeners: new Set(status ? [status] : []) }
+  function report(...event) {
+    job.latest = event
+    for (const update of job.listeners) update(...event)
+  }
+  job.task = download(item, target, cache, request, report).finally(() => inflight.delete(target))
+  inflight.set(target, job)
+  return job.task
 }
-async function download({ url, site }, target, cache, request) {
+async function download({ url, site }, target, cache, request, status) {
   if (
     await fs.stat(target).then(
       (f) => f.isFile(),
       () => false,
     )
-  )
+  ) {
+    status('Opening the saved PDF from ' + site + '…')
     return target
+  }
   if (site === 'arXiv') {
     const start = Math.max(Date.now(), last + 3100)
     last = start
-    if (start > Date.now()) await new Promise((resolve) => setTimeout(resolve, start - Date.now()))
+    if (start > Date.now()) {
+      status('Waiting for the next arXiv download slot…')
+      await new Promise((resolve) => setTimeout(resolve, start - Date.now()))
+    }
   }
-  const data = await readPDF(url, site, request)
+  status('Requesting the PDF from ' + site + '…')
+  const data = await readPDF(url, site, request, status)
+  status('Checking the PDF from ' + site + '…')
   if (!data.subarray(0, 16).includes('%PDF-') || !data.subarray(-4096).includes('%%EOF'))
     throw Error(site + ' did not return a complete PDF.')
   await fs.mkdir(cache, { recursive: true, mode: 0o700 })
@@ -56,7 +74,7 @@ async function download({ url, site }, target, cache, request) {
 }
 // Large papers can take longer than 30 seconds on a slow connection.
 // Stop stalled requests, but let an active transfer keep making progress.
-async function readPDF(url, site, request) {
+async function readPDF(url, site, request, status) {
   const idle = new AbortController()
   const deadline = AbortSignal.timeout(5 * 60 * 1000)
   const signal = AbortSignal.any([idle.signal, deadline])
@@ -84,7 +102,14 @@ async function readPDF(url, site, request) {
     if (!response.ok || !response.body)
       throw Error(site + ' did not provide a PDF (HTTP ' + response.status + ').')
     const pieces = []
-    let length = 0
+    let length = 0,
+      lastUpdate = 0
+    const size = Number(response.headers?.get('content-length'))
+    // Fetch may decode compression. Its content-length then counts different bytes.
+    const total =
+      !response.headers?.get('content-encoding') && size > 0 && size <= max ? size : undefined
+    const message = 'Downloading from ' + site + '…'
+    status(message, 0, total)
     progress()
     for await (const piece of response.body) {
       signal.throwIfAborted()
@@ -92,6 +117,10 @@ async function readPDF(url, site, request) {
       progress()
       length += piece.length
       if (length > max) throw Error('This download exceeds 64 MB.')
+      if (Date.now() - lastUpdate >= 250 || length === total) {
+        status(message, length, total && length <= total ? total : undefined)
+        lastUpdate = Date.now()
+      }
       pieces.push(piece)
     }
     signal.throwIfAborted()
@@ -153,7 +182,7 @@ async function openAlex(path, request) {
 
 // OpenAlex supplies candidate links only. Each still has to pass the same
 // endpoint checks as a publisher link embedded in the original PDF.
-async function tryLocations(records, cache, request, original, failed) {
+async function tryLocations(records, cache, request, original, failed, status) {
   const candidates = new Set()
   for (const record of records) {
     if (!Array.isArray(record?.locations)) continue
@@ -166,45 +195,47 @@ async function tryLocations(records, cache, request, original, failed) {
   }
   for (const candidate of [...candidates].slice(0, 2)) {
     try {
-      return await fetchSource(candidate, cache, request)
+      return await fetchSource(candidate, cache, request, status)
     } catch (e) {
       failed = e
     }
   }
   throw failed || Error('OpenAlex has no supported open copy for this paper.')
 }
-async function resolvePaper(url, doi, cache, request = fetch) {
+async function resolvePaper(url, doi, cache, request = fetch, status) {
   if (url !== undefined && (!url || publication(url)?.url !== url))
     throw Error('Unsupported paper link.')
   if (doi !== undefined && (!doi || doiId(doi) !== doi)) throw Error('Invalid DOI.')
   let failed
   if (url) {
     try {
-      return await fetchSource(url, cache, request)
+      return await fetchSource(url, cache, request, status)
     } catch (e) {
       failed = e
     }
   }
   if (!doi) throw failed || Error('Missing paper identifier.')
+  status?.('Checking the DOI on OpenAlex…')
   const record = await openAlex(
     '/https://doi.org/' + doi + '?select=doi,locations,title',
     request,
   ).catch(() => null)
   if (doiId(record?.doi)?.toLowerCase() !== doi.toLowerCase())
     throw failed || Error('OpenAlex couldn’t identify this DOI.')
-  return tryLocations([record], cache, request, url, failed)
+  return tryLocations([record], cache, request, url, failed, status)
 }
 
 class AmbiguousTitle extends Error {}
 
 // Resolve a unique exact title. Confidence in the top search result alone is insufficient.
-async function lookupTitle(title, cache, request = fetch, hint, onPublisher) {
+async function lookupTitle(title, cache, request = fetch, hint, onPublisher, status) {
   if (!safeTitle(title, title)) throw Error('Enter the full title of the paper.')
   const params = new URLSearchParams({
     search: title.trim(),
     select: 'doi,locations,title,authorships,publication_year',
     per_page: '5',
   })
+  status?.('Searching OpenAlex by title…')
   const response = await openAlex('?' + params, request)
   if (!Array.isArray(response?.results)) throw Error('Couldn’t search OpenAlex.')
   const exact = response.results.filter((row) => titleKey(row?.title) === titleKey(title))
@@ -217,7 +248,7 @@ async function lookupTitle(title, cache, request = fetch, hint, onPublisher) {
   const locations = matched.flatMap((row) => (Array.isArray(row.locations) ? row.locations : []))
   const onArxiv = (l) => [l?.pdf_url, l?.landing_page_url].some((u) => publication(u)?.site === 'arXiv')
   locations.sort((a, b) => Number(onArxiv(b)) - Number(onArxiv(a)))
-  return tryLocations([{ locations }], cache, request)
+  return tryLocations([{ locations }], cache, request, undefined, undefined, status)
 }
 
 // The query contains the title alone. Compare names and dates locally to
@@ -310,17 +341,25 @@ function arxivMatch(feed, title, hint) {
 // when the user opens several references in quick succession.
 let queue = Promise.resolve()
 let nextQuery = 0
-async function resolveTitle(title, cache, request = fetch, hint) {
+async function resolveTitle(title, cache, request = fetch, hint, status) {
   if (!safeTitle(title, title)) throw Error('Enter the full title of the paper.')
   let publisherDOI, limit
   try {
-    return await lookupTitle(title, cache, request, hint, (id) => {
-      publisherDOI = id
-    })
+    return await lookupTitle(
+      title,
+      cache,
+      request,
+      hint,
+      (id) => {
+        publisherDOI = id
+      },
+      status,
+    )
   } catch (error) {
     if (error instanceof AmbiguousTitle || error.name === 'AbortError') throw error
     if (error instanceof IndexLimit) limit = error.limit
   }
+  status?.(limit ? 'OpenAlex is busy. Waiting to try arXiv…' : 'Waiting to check arXiv…')
   const query = queue.then(async () => {
     const wait = nextQuery - Date.now()
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
@@ -329,6 +368,7 @@ async function resolveTitle(title, cache, request = fetch, hint) {
       max_results: '5',
     })
     nextQuery = Date.now() + 3100
+    status?.(limit ? 'OpenAlex is busy. Searching arXiv…' : 'Searching arXiv by title…')
     const feed = await metadata(
       'https://export.arxiv.org/api/query?' + params,
       'application/atom+xml',
@@ -341,7 +381,7 @@ async function resolveTitle(title, cache, request = fetch, hint) {
     () => {},
   )
   try {
-    return await fetchSource(await query, cache, request)
+    return await fetchSource(await query, cache, request, status)
   } catch (error) {
     if (error.name === 'AbortError') throw error
     if (error instanceof IndexLimit && (!limit || error.limit.retryAt < limit.retryAt))

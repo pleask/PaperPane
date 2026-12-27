@@ -1,7 +1,7 @@
 import type { Place } from './core.ts'
 import type { Paper, Source } from './paper.ts'
 import { confirmsTitle } from './identity.ts'
-import { load, native, save, stored, type IndexLimit } from './platform.ts'
+import { load, native, save, stored, type IndexLimit, type LookupUpdate } from './platform.ts'
 import { localTitleMatch, citationMatch } from './references.ts'
 
 export type CitationOptions = {
@@ -13,6 +13,7 @@ export type CitationOptions = {
   active?: () => boolean
   file?: Promise<Source>
   onPublisher?: (doi: string) => void
+  onStatus?: (value: LookupUpdate) => void
   onProgress?: (stage: 'direct' | 'title' | 'agent') => void
 }
 
@@ -45,6 +46,7 @@ export async function resolveCitation(
     active,
     file,
     onProgress,
+    onStatus,
     onPublisher,
   }: CitationOptions,
 ): Promise<Paper> {
@@ -60,6 +62,7 @@ export async function resolveCitation(
   let entry = bibliographyEntry(book, to)
   async function verify(target: Paper, title: string) {
     check()
+    onStatus?.({ message: 'Checking the title on the first page…' })
     await target.firstPageIndexed
     check()
     if (!confirmsTitle(title, target.title, target.sheets[0].rows))
@@ -80,6 +83,7 @@ export async function resolveCitation(
     onProgress?.('direct')
     const waitForEntry = !book.ready && !to.publication && !to.doi
     if (waitForEntry) {
+      onStatus?.({ message: 'Finding the entry in the bibliography…' })
       await indexed(book)
       check()
       entry = bibliographyEntry(book, to)
@@ -90,6 +94,7 @@ export async function resolveCitation(
     const id = saved || localTitleMatch(entry, titles, book.id)
     if (id && id !== book.id) {
       try {
+        onStatus?.({ message: 'Checking a saved copy…' })
         const cached = books.get(id) ?? (native ? await open(await load(id)) : undefined)
         // A guessed title match might be a previously rejected PDF with
         // misleading metadata. Require its heading to pass the same check.
@@ -108,7 +113,9 @@ export async function resolveCitation(
     let limit: IndexLimit | undefined
     if (entry.publication || entry.doi) {
       try {
-        const source = await native.publication(entry.publication?.url, entry.doi)
+        const source = onStatus
+          ? await native.publication(entry.publication?.url, entry.doi, token)
+          : await native.publication(entry.publication?.url, entry.doi)
         const paper = await open(source)
         // A proposed identifier is just a shortcut to a public PDF. If it
         // points to a different work, discard it and search by title.
@@ -122,6 +129,7 @@ export async function resolveCitation(
 
     // A link on an early page can fail before the bibliography is ready.
     if (!book.ready && !waitForEntry) {
+      onStatus?.({ message: 'Finding the entry in the bibliography…' })
       await indexed(book)
       check()
       entry = bibliographyEntry(book, to)
@@ -187,8 +195,13 @@ export async function resolveCitation(
     return remember(target)
   }
 
-  if (!signal) return resolve()
-  signal.throwIfAborted()
+  signal?.throwIfAborted()
+  const unsubscribe =
+    onStatus &&
+    native?.onLookupProgress?.((event) => {
+      if (event.token === token && !signal?.aborted && (!active || active())) onStatus(event)
+    })
+  if (!signal) return resolve().finally(() => unsubscribe?.())
   // Stop waiting for a slow publisher immediately. The underlying fetch may
   // finish later, but check() also guards registration and every cache write.
   let cancel: () => void
@@ -203,5 +216,6 @@ export async function resolveCitation(
     return await Promise.race([resolve(), stopped])
   } finally {
     signal.removeEventListener('abort', cancel!)
+    unsubscribe?.()
   }
 }

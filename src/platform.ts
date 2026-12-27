@@ -1,5 +1,6 @@
 import type { PlanInput, Plan, AnswerInput, Answer } from './researchTypes.ts'
 import type { Source } from './paper.ts'
+export type LookupUpdate = { message: string; received?: number; total?: number }
 export type IndexLimit = { service: 'OpenAlex' | 'arXiv'; retryAt: number }
 export type Recent = { id: string; name: string }
 export type AccountState = {
@@ -17,7 +18,8 @@ interface Bridge {
   mac: boolean
   initial: () => Promise<string | null>
   open: () => Promise<Source | null>
-  publication: (url: string | undefined, doi?: string) => Promise<Source>
+  publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
+  onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void
   findPaper: (title: string, token: string, skipSite?: string) => Promise<Source>
   cancelLookup: (token: string) => Promise<void>
   lookupTitle: (

@@ -116,7 +116,7 @@ export function useStack(
     const token = crypto.randomUUID()
     tasks.current.set(uid, token)
     const active = () => tasks.current.get(uid) === token
-    const progress: Progress = { request, agent: false, titleLookup: false }
+    const progress: Progress = { request, started: Date.now() }
     try {
       const target = await resolveCitation(request, {
         books,
@@ -128,7 +128,12 @@ export function useStack(
         onPublisher: (doi) => {
           progress.publisherDOI = doi
         },
+        onStatus: (value) => {
+          progress.status = value
+          if (!file && active()) edit(uid, (c) => ({ ...c, lookup: { ...progress } }))
+        },
         onProgress: (stage) => {
+          progress.status = undefined
           progress.agent = stage === 'agent'
           progress.titleLookup = stage === 'title'
           if (!file && active()) edit(uid, (c) => ({ ...c, lookup: { ...progress } }))

@@ -70,6 +70,7 @@ try {
   await page.addInitScript((bytes) => {
     const pending = []
     const calls = { publications: 0, cancellations: 0, searches: 0 }
+    const listeners = new Set()
     const searched = [],
       cancelled = []
     function deferred(stage) {
@@ -85,6 +86,10 @@ try {
       changed: () => {},
       command: () => {},
       watch: async () => {},
+      onLookupProgress: (fn) => {
+        listeners.add(fn)
+        return () => listeners.delete(fn)
+      },
       publication: () => {
         calls.publications++
         return deferred('publisher')
@@ -100,6 +105,8 @@ try {
       },
     }
     window.fixture = {
+      update: (event) => listeners.forEach((fn) => fn(event)),
+      listeners,
       calls,
       pending,
       searched,
@@ -147,14 +154,33 @@ try {
 
   await button('Retry').click()
   const token = await fallback()
+  await page.evaluate((token) => {
+    window.fixture.update({ token, message: 'Terra is reviewing the search results…' })
+    window.fixture.update({ token: 'another-token', message: 'Wrong paper' })
+  }, token)
+  await loading.filter({ hasText: 'reviewing the search results' }).waitFor()
+  await page.evaluate(
+    (token) =>
+      window.fixture.update({
+        token,
+        message: 'Downloading from OpenReview…',
+        received: 1500000,
+        total: 4100000,
+      }),
+    token,
+  )
+  await loading.filter({ hasText: '1.5 MB of 4.1 MB' }).waitFor()
+  assert.equal(await loading.locator('progress').getAttribute('value'), '1500000')
   await cite.click()
   await stack('paper')
   assert.equal((await calls()).searches, 1, 'A repeated click during fallback started a second lookup')
   await button('Cancel').click()
   await paper.getByText('Search stopped.').waitFor()
   assert.equal(await page.evaluate(() => window.fixture.cancelled.at(-1)), token)
+  await page.evaluate((token) => window.fixture.update({ token, message: 'Late update' }), token)
   await finish('agent', 'success')
   await paper.getByText('Search stopped.').waitFor()
+  await page.waitForFunction(() => window.fixture.listeners.size === 0)
   assert.equal(await saved(), 0)
 
   await button('Retry').click()

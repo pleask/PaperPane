@@ -1,16 +1,43 @@
 import { ExternalLink, FolderOpen, LoaderCircle, RotateCw } from 'lucide-react'
 import type { Target } from './Viewer'
-import { native } from './platform'
+import { native, type LookupUpdate } from './platform'
+import { useState, useEffect } from 'react'
 
 export type CitationRequest = Target
 export type Progress = {
   request: CitationRequest
   error?: string
+  started?: number
+  status?: LookupUpdate
   agent?: boolean
   titleLookup?: boolean
   publisherDOI?: string
 }
 
+function elapsed(since: number) {
+  return Math.max(0, Math.floor((Date.now() - since) / 1000))
+}
+function bytes(n: number) {
+  return n < 1e6 ? Math.ceil(n / 1000) + ' KB' : (n / 1e6).toFixed(1) + ' MB'
+}
+function Activity({ started, status }: Pick<Progress, 'started' | 'status'>) {
+  const [seconds, setSeconds] = useState(() => (started ? elapsed(started) : 0))
+  useEffect(() => {
+    if (!started) return
+    setSeconds(elapsed(started))
+    const timer = window.setInterval(() => setSeconds(elapsed(started)), 1000)
+    return () => window.clearInterval(timer)
+  }, [started])
+  const { received, total } = status ?? {}
+  const text = received ? bytes(received) + (total ? ' of ' + bytes(total) : '') : ''
+  return (
+    <>
+      {text && <small>{text}</small>}
+      {seconds >= 3 && <small aria-hidden="true">{seconds}s</small>}
+      {!!total && <progress aria-label="PDF download" max={total} value={received ?? 0} />}
+    </>
+  )
+}
 export function CitationStatus({
   progress,
   retry,
@@ -34,7 +61,7 @@ export function CitationStatus({
   const status = progress.agent
     ? 'Terra is looking for an open copy…'
     : progress.titleLookup
-      ? 'Looking up the paper by title…'
+      ? 'Searching OpenAlex by title…'
       : publisher
         ? 'Opening ' + publisher + '…'
         : to.doi
@@ -42,9 +69,12 @@ export function CitationStatus({
           : 'Finding the paper…'
   if (!error)
     return (
-      <div className="citation-status loading" role="status">
+      <div className="citation-status loading">
         <LoaderCircle size={17} className="spinner" />
-        <span>{status}</span>
+        <div className="lookup-activity">
+          <span role="status">{progress.status?.message || status}</span>
+          <Activity started={progress.started} status={progress.status} />
+        </div>
         <button className="tlink" onClick={stop}>
           Cancel
         </button>

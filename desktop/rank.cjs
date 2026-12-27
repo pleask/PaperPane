@@ -84,7 +84,30 @@ function codexFlags(searchDomains) {
     ...config.flatMap((value) => ['-c', value]),
   ]
 }
-function run(args, cwd, input, signal, timeout, failed) {
+// Observe only public tool lifecycle events. Discard queries, results, model
+// output and diagnostic text, even if a tool includes them in a status field.
+function searchEvents(report) {
+  let pending = ''
+  return (data) => {
+    const events = (pending + data.toString()).split('\n')
+    pending = events.pop()
+    if (pending.length > 65536) pending = ''
+    for (const line of events) {
+      if (!line || line.length > 65536) continue
+      let event
+      try {
+        event = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (event?.type === 'turn.started') report('Terra is looking for an open copy…')
+      if (event?.item?.type !== 'web_search') continue
+      if (event.type === 'item.started') report('Terra is searching academic sites…')
+      if (event.type === 'item.completed') report('Terra is reviewing the search results…')
+    }
+  }
+}
+function run(args, cwd, input, signal, timeout, failed, searchStatus) {
   if (signal?.aborted) throw Error('Cancelled.')
   const cmd = executable()
   if (!cmd)
@@ -108,7 +131,7 @@ function run(args, cwd, input, signal, timeout, failed) {
     const capture = (d) => {
       if (!input && result.length < 8192) result += d.toString().slice(0, 8192 - result.length)
     }
-    proc.stdout.on('data', capture)
+    proc.stdout.on('data', searchStatus ? searchEvents(searchStatus) : capture)
     proc.stderr.on('data', capture)
     proc.stdin.on('error', () => {})
     proc.once('error', () =>
@@ -182,6 +205,7 @@ async function codexJson({
   schema,
   signal,
   searchDomains,
+  searchStatus,
   images = [],
   timeoutMs = 20000,
   purpose = 'rank the passages',
@@ -211,6 +235,7 @@ async function codexJson({
       [
         '--no-daemon',
         'exec',
+        ...(search && searchStatus ? ['--json'] : []),
         '--ephemeral',
         '--ignore-user-config',
         '--ignore-rules',
@@ -235,6 +260,7 @@ async function codexJson({
       search
         ? 'Terra could not search. Check your connection and ChatGPT plan.'
         : 'Terra could not ' + purpose + '. Check your connection and ChatGPT plan.',
+      search && searchStatus,
     )
     if (stop?.aborted) throw Error('Cancelled.')
     try {
