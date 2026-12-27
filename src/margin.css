@@ -1,0 +1,49 @@
+.margin-select {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.margin-handle {
+  position: absolute;
+  cursor: ns-resize;
+  z-index: 1;
+  touch-action: none;
+  pointer-events: auto;
+}
+.margin-select.dragging {
+  cursor: ns-resize;
+  pointer-events: auto;
+  z-index: 3;
+}
+
+.margin-band {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  pointer-events: none;
+  border-block: 1px solid #50425759;
+  background: #50425710;
+}
+.margin-select.dragging .margin-band {
+  background: #5042572b;
+  border-color: #504257b3;
+  box-shadow:
+    inset 2px 0 var(--plum),
+    inset -2px 0 var(--plum);
+}
+.margin-marker {
+  position: absolute;
+  z-index: 4;
+  transform: translateY(-50%);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  color: white;
+  background: var(--plum);
+  box-shadow: 0 1px 4px #342a3638;
+}

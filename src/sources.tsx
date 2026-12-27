@@ -1,0 +1,126 @@
+import { useId, useState, type RefObject } from 'react'
+import { ArrowUp, X } from 'lucide-react'
+import type { Paper } from './paper.ts'
+import type { Selected } from './Viewer.tsx'
+import type { AskInput } from './researchTypes.ts'
+import { mod } from './platform.ts'
+
+export function AskComposer({
+  book,
+  hasConversation,
+  area,
+  context,
+  clear,
+  submit,
+}: {
+  book: Paper
+  hasConversation: boolean
+  area: RefObject<HTMLTextAreaElement | null>
+  context?: Selected
+  clear: () => void
+  submit: (p: Paper, input: AskInput) => void
+}) {
+  const [question, setQuestion] = useState('')
+  const [follow, setFollow] = useState(true)
+  const note = useId()
+  const selected = context?.quote.slice(0, 2400)
+  const source = context?.book ?? book
+  const hint =
+    'Terra uses your ChatGPT plan to read your question, earlier answers and relevant excerpts or images from the main PDF and sidebar. ' +
+    (follow
+      ? 'PaperPane can open cited papers and look up their titles online.'
+      : 'Only the main paper and the material in your sidebar will be searched.')
+  function ask() {
+    const text = question.trim()
+    if (!text) return
+    submit(source, { question: text, follow, selected, anchor: context?.at })
+    setQuestion('')
+    clear()
+    area.current?.focus({ preventScroll: true })
+  }
+  return (
+    <form
+      className="ask-form"
+      aria-label="Ask about this paper"
+      onSubmit={(e) => {
+        e.preventDefault()
+        ask()
+      }}
+    >
+      <div className="ask-compose">
+        {context && (
+          <div className="ask-selection">
+            <div>
+              <strong>
+                {context.book === book ? 'Selection' : source.title} · p. {context.at.page + 1}
+              </strong>
+              <blockquote title={selected}>{selected}</blockquote>
+            </div>
+            <button
+              type="button"
+              className="icon"
+              aria-label="Remove selected text"
+              title="Remove selected text"
+              onClick={() => {
+                clear()
+                area.current?.focus({ preventScroll: true })
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+        <div className="ask-input">
+          <textarea
+            ref={area}
+            aria-label="Question"
+            aria-describedby={note}
+            aria-keyshortcuts="Meta+K Control+K"
+            placeholder={
+              selected
+                ? 'Ask about this passage…'
+                : hasConversation
+                  ? 'Ask a follow-up or a new question…'
+                  : 'Ask about this paper…'
+            }
+            rows={1}
+            maxLength={1400}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                if (!e.repeat) ask()
+              } else if (e.key === 'Escape') {
+                e.stopPropagation()
+                e.currentTarget.blur()
+              }
+            }}
+          />
+          <button
+            className="ask-send"
+            aria-label="Ask"
+            title="Ask (Enter) · Shift+Enter for a new line"
+            type="submit"
+            disabled={!question.trim()}
+          >
+            <ArrowUp size={17} />
+          </button>
+        </div>
+        <div className="ask-actions">
+          <label title="Also look up papers cited in the main PDF or open sidebar PDFs">
+            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            Follow citations
+          </label>
+          <span title={hint}>
+            Terra <kbd>{mod}K</kbd>
+          </span>
+          <span id={note} hidden>
+            {hint}
+          </span>
+        </div>
+      </div>
+    </form>
+  )
+}

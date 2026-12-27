@@ -1,0 +1,55 @@
+# Developing PaperPane
+
+For the ready-to-use Mac app, [download the disk image](https://github.com/pleask/PaperPane/releases/latest). The following instructions are for working on the source.
+
+## Run the app
+
+Use Node.js 24 or later with npm on macOS. This checkout is for the Apple silicon build.
+
+```sh
+git clone https://github.com/pleask/PaperPane.git
+cd PaperPane
+npm ci
+npm run check
+npm start
+```
+
+The renderer is in `src/`. The Electron main process, document loading, citation downloads and ChatGPT integration are in `desktop/`. The four-page interactive guide uses invented data. Regenerate it with `npm run sample` after changing `tools/sample.mjs`.
+
+The development app can use an existing Codex CLI login for live AI requests. To try the same sign-in flow as a recipient, use the packaged build described below. It has its own login and ignores environment API keys.
+
+## Test a change
+
+`npm run check` runs the type checker, unit tests and formatting checks. To exercise the reader, first build it and install Playwright’s headless Chromium.
+
+```sh
+npm run build
+npx playwright install chromium --only-shell
+npm run test:ui
+npm run test:theme
+npm run test:native
+```
+
+The UI tests intercept network requests and use test data. The native suite runs in a hidden Electron window with temporary reading state. Screenshots and local build files belong under `work/`. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
+
+Two optional tests use a developer’s ChatGPT plan. `npm run test:terra` searches for a public paper. `npm run test:definitions` times explanations for highlights in the guide after a build.
+
+## Build a disk image
+
+Install Apple’s command line tools and Python 3.11 or later. To build only the application, run `npm run package`. For the application and installer, run the following in the repository root.
+
+```sh
+python3 -m venv work/dmg-python
+work/dmg-python/bin/python -m pip install -r tools/requirements.txt
+npm run dmg
+```
+
+The build uses the pinned Apple silicon Codex executables from a matching local installation or the official npm archive. It checks the archive’s integrity on download, the executable digests and OpenAI’s signing identity. Neither an account nor a copy of a developer’s Codex profile is required to build the app.
+
+The installer test mounts the image without opening Finder, copies the application to a temporary folder, ejects the image and launches the copy. It checks the bundle contents and signature, opens the guide and starts and cancels a sign-in request before a browser opens. Run `node tools/distribute.mjs --check-only` to repeat this against an existing installer.
+
+The disk image and SHA-256 checksum are in `release/<version>/`. The build uses an ad-hoc signature. It does not sign with a Developer ID or submit the app for notarisation.
+
+## Before sharing a build
+
+Keep the source checkout free of personal PDFs, local data and credentials. The only files intended as downloadable release assets are the disk image and its checksum. Never include the Application Support directory, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.

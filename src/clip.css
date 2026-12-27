@@ -1,0 +1,114 @@
+.clip-view {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 14px 15px;
+}
+.clip-view .clip-image {
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+  background: white;
+  overflow: clip;
+  border-radius: 5px;
+  outline: 1px solid #342a3621;
+}
+.clip-view .clip-image:hover {
+  outline-color: var(--hover);
+}
+.clip-view .clip-image ~ .clip-image {
+  margin-top: 8px;
+}
+.clip-view .clip-image:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.clip-bitmap {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: 100%;
+  background: white;
+  overflow: clip;
+}
+.clip-bitmap > span:first-child {
+  position: absolute;
+  inset: 0;
+}
+.clip-bitmap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.clip-status {
+  font:
+    12px/1.5 Inter,
+    sans-serif;
+  color: var(--dim);
+  padding: 9px 5px;
+}
+.clip-quote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0 0 4px;
+}
+.clip-passage {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  border-inline-start: 2px solid var(--rule);
+  padding-inline-start: 13px;
+  color: var(--ink);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  font: 425 17px/1.48 var(--serif);
+}
+.clip-passage::selection {
+  background: var(--pale);
+}
+.clip-quote .icon {
+  width: 26px;
+  height: 26px;
+  margin-top: -3px;
+  color: var(--dim);
+}
+dialog.clip-dialog {
+  max-width: none;
+  max-height: none;
+  width: 100vw;
+  height: 100dvh;
+  background: transparent;
+  overflow: clip;
+  box-shadow: none;
+  padding: 52px 20px 12px;
+}
+.clip-dialog[open] {
+  display: grid;
+  place-items: center;
+}
+.clip-dialog::backdrop {
+  background: #342a36e0;
+}
+.clip-dialog .icon {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  width: 34px;
+  height: 34px;
+  color: white;
+  border-radius: 50%;
+  background: #ffffff1a;
+}
+.clip-dialog .icon:hover:not(:disabled) {
+  color: white;
+  background: #ffffff40;
+}
+.clip-large {
+  padding: 12px;
+  border-radius: 7px;
+  box-shadow: 0 10px 48px #342a364d;
+  background: white;
+}

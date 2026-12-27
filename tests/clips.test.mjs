@@ -1,0 +1,180 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { clipBounds, clipContinuations, clipLabel } from '../src/clips.ts'
+import { clipGeometry } from '../src/clipGeometry.ts'
+import { named } from '../src/core.ts'
+
+const line = (text, y, x = 0.1, w = 0.8, h = 0.014) => ({ text, y, x, w, h })
+const book = (...pages) => ({ sheets: pages.map((rows) => ({ rows })) })
+const ends = (r) => r.y + r.h
+const right = (r) => r.x + r.w
+
+// Synthetic ink distinguishes solid artwork and thin rules from text. No PDF
+// or local paper is needed for these fixtures.
+function mask(rows, ...objects) {
+  const width = 700,
+    height = 1000
+  const ink = new Uint8Array(width * height)
+  for (const r of rows.concat(objects)) {
+    for (let y = Math.round(r.y * height); y < Math.round(ends(r) * height); y++) {
+      for (let x = Math.round(r.x * width); x < Math.round(right(r) * width); x++)
+        if (!r.text || x % 5) ink[y * width + x] = 1
+    }
+  }
+  return { width, height, ink }
+}
+
+test('both an artwork anchor and a caption anchor keep the whole figure and both caption lines', () => {
+  const rows = [
+    line('Previous paragraph immediately before the diagram.', 0.156),
+    line('Figure 2. A diagram with two panels.', 0.484, 0.1, 0.44, 0.018),
+    line('The second panel reports the change from baseline.', 0.513, 0.1, 0.73, 0.016),
+    line('3. Results', 0.59),
+  ]
+  const art = line('', 0.21, 0.1, 0.8, 0.255)
+  for (const y of [0.204, 0.478]) {
+    const to = named('figure.2', 0, y)
+    const box = clipGeometry(rows, to, mask(rows, art))
+    assert.ok(box.y > 0.17 && box.y < art.y && ends(box) > 0.529 && ends(box) < 0.59)
+    assert.ok(box.x < art.x && right(box) > right(art))
+    assert.deepEqual(clipLabel(book(rows), to), {
+      label: 'Figure 2',
+      detail: 'A diagram with two panels. The second panel reports the change from baseline.',
+    })
+  }
+})
+
+test('a printed table number overrides an unrelated TeX caption counter', () => {
+  const rows = [
+    line('Table 6: Performance by model.', 0.23),
+    line('Model', 0.251, 0.1, 0.05),
+    line('Success rate', 0.251, 0.5, 0.13),
+    line('A', 0.274, 0.1, 0.05),
+    line('85', 0.274, 0.5, 0.02),
+    line('Table 7: A different set of outcomes.', 0.327),
+  ]
+  const to = named('table.caption.12', 0, 0.224)
+  assert.deepEqual(clipLabel(book(rows), to), { label: 'Table 6', detail: 'Performance by model.' })
+  const box = clipGeometry(
+    rows,
+    to,
+    mask(rows, line('', 0.246, 0.09, 0.82, 0.002), line('', 0.299, 0.09, 0.82, 0.002)),
+  )
+  assert.ok(box.y < 0.23 && ends(box) > 0.301 && ends(box) < 0.327)
+  assert.ok(box.x < 0.09 && right(box) > 0.91)
+})
+
+test('a table with a caption below a closing rule keeps all rows', () => {
+  const rows = [
+    line('Before the table.', 0.23),
+    line('Classes', 0.29, 0.23, 0.1),
+    line('45', 0.313, 0.23, 0.1),
+    line('Table 2: Class counts.', 0.35),
+    line('After the table.', 0.4),
+  ]
+  const box = clipGeometry(
+    rows,
+    named('table.2', 0, 0.35),
+    mask(rows, line('', 0.332, 0.23, 0.54, 0.002)),
+  )
+  assert.ok(box.y > 0.244 && box.y < 0.29 && ends(box) > 0.364 && ends(box) < 0.4)
+})
+
+test('multiline equations include their right-aligned number and exclude nearby prose, line numbers and the other column', () => {
+  const rows = []
+  for (let i = 0; i < 12; i++) {
+    const y = 0.28 + i * 0.018
+    rows.push(
+      line(String(120 + i), y, 0.035, 0.028),
+      line('The entire second column remains visible here.', y, 0.51, 0.38),
+    )
+  }
+  rows.push(
+    line('We compute the average,', 0.326, 0.1, 0.3),
+    line('a + b + c', 0.35, 0.17, 0.19),
+    line('= d + e', 0.371, 0.19, 0.17),
+    line('(3)', 0.371, 0.45, 0.025),
+    line('where the sum is taken over all observations.', 0.393, 0.1, 0.38),
+  )
+  const to = { ...named('equation.3', 0, 0.366), x: 0.45 }
+  const box = clipGeometry(rows, to, mask(rows))
+  assert.ok(box.x > 0.07 && box.x < 0.17 && right(box) > 0.475 && right(box) < 0.51)
+  assert.ok(box.y > 0.34 && box.y < 0.35 && ends(box) > 0.385 && ends(box) < 0.393)
+})
+
+test('the bottom of a short paragraph can share a scan line with a tall equation', () => {
+  const rows = [
+    line('giving', 0.319, 0.11, 0.08),
+    line('a = b', 0.339, 0.43, 0.18),
+    line('(16)', 0.339, 0.85, 0.03),
+  ]
+  const box = clipGeometry(
+    rows,
+    { ...named('equation.16', 0, 0.334), x: 0.43 },
+    mask(rows, line('', 0.33, 0.45, 0.005, 0.036)),
+  )
+  assert.ok(box.x > 0.19 && box.x < 0.43 && right(box) > 0.88)
+  assert.ok(box.y < 0.33 && ends(box) > 0.365)
+})
+
+test('two adjacent equation numbers select different columns even on a sparse page', () => {
+  const rows = [
+    line('a + b = c', 0.35, 0.14, 0.19),
+    line('(1)', 0.35, 0.45, 0.03),
+    line('f(x) = y', 0.35, 0.54, 0.13),
+    line('(A.3)', 0.35, 0.86, 0.04),
+  ]
+  const a = clipGeometry(rows, named('equation.1', 0, 0.35), mask(rows))
+  const b = clipGeometry(rows, named('equation.A.3', 0, 0.35), mask(rows))
+  assert.ok(right(a) < 0.51 && b.x > 0.5)
+})
+
+test('repeated headings continue a table without swallowing a new captioned table of identical shape', async () => {
+  const headers = (y) => [line('Condition', y, 0.1, 0.12), line('Improvement', y, 0.54, 0.24)]
+  const to = named('table.2', 0, 0.6),
+    first = { x: 0.08, y: 0.59, w: 0.84, h: 0.34 }
+  const source = [line('Table 2: Results.', 0.6), ...headers(0.652)]
+  const continuation = [
+    ...headers(0.11),
+    line('High', 0.132, 0.1, 0.16),
+    line('12.3', 0.132, 0.54, 0.08),
+    line('A different section', 0.25),
+  ]
+  const [part] = await clipContinuations(book(source, continuation), to, first)
+  assert.equal(part.page, 1)
+  assert.ok(part.rect.y < 0.11 && ends(part.rect) > 0.146 && ends(part.rect) < 0.25)
+  assert.deepEqual(
+    await clipContinuations(
+      book(source, [line('Table 3: Further results.', 0.08), ...continuation]),
+      to,
+      first,
+    ),
+    [],
+  )
+  assert.deepEqual(await clipContinuations(book(source, continuation), to, { ...first, h: 0.13 }), [])
+})
+
+test('text fallback stays in page bounds if a raster cannot be obtained', async () => {
+  const rows = [line('a + b = c (7)', 0.984, 0.15, 0.78)]
+  const t = named('equation.7', 0, 0.98)
+  const box = await clipBounds(book(rows), t)
+  assert.ok(box.y < 0.984 && ends(box) > 0.998 && ends(box) <= 1)
+  assert.equal(clipLabel(book(rows), t).label, 'Equation 7')
+  assert.equal(clipLabel(book([]), t), undefined)
+})
+
+test('small inline math runs do not truncate a caption or absorb the column headings', () => {
+  const to = named('table.caption.7', 0, 0.3)
+  const rows = [
+    line('Table 3: Coefficients for each', 0.305),
+    line('layer', 0.322, 0.1, 0.13),
+    line('k', 0.319, 0.235, 0.008, 0.009),
+    line('after rescaling.', 0.322, 0.25, 0.2),
+    line('Model', 0.346, 0.1, 0.05),
+    line('Coefficient', 0.346, 0.65, 0.11),
+  ]
+  assert.deepEqual(clipLabel(book(rows), to), {
+    label: 'Table 3',
+    detail: 'Coefficients for each layer k after rescaling.',
+  })
+})

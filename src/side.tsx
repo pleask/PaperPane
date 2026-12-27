@@ -1,0 +1,279 @@
+import { SectionView } from './SectionView.tsx'
+import { TextView } from './TextView'
+import { useRef, useState } from 'react'
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FileInput,
+  Maximize,
+  Minimize,
+  Type,
+  X,
+} from 'lucide-react'
+import { loc, type Place, type Jump } from './core.ts'
+import { native } from './platform.ts'
+import { Icon, Modal, Zoom } from './widgets.tsx'
+import { Viewer, type Hover, type Selected, type ViewHandle } from './Viewer.tsx'
+import type { Paper } from './paper.ts'
+import { ClipView } from './ClipView.tsx'
+import { clipLabel } from './clips.ts'
+import { describe, isClip, type Card } from './stack.ts'
+import { CitationStatus } from './Citation.tsx'
+
+export type Pick = (book: Paper, to: Place, excerpt?: string) => void
+
+export function CardView({
+  card,
+  book,
+  highlights,
+  version,
+  record,
+  pick,
+  promote,
+  hover,
+  setActive,
+  close,
+  collapse,
+  external,
+  replace,
+  select,
+  retry,
+  stop,
+}: {
+  card: Card
+  highlights?: Map<number, Jump[]>
+  book: Paper
+  version: number
+  record: (c: Card) => void
+  pick: Pick
+  promote: () => void
+  hover: (t?: Hover) => void
+  setActive: (id?: string) => void
+  close: () => void
+  collapse: () => void
+  external: (url: string) => void
+  replace?: () => void
+  select: (s?: Selected) => void
+  retry: () => void
+  stop: () => void
+}) {
+  const [reading, setReading] = useState(card.text || false)
+  const [z, zoom] = useState(card.zoom),
+    [full, setFull] = useState(card.full || false),
+    [n, page] = useState(card.at.page)
+  const current = useRef(card)
+  current.current = {
+    ...card,
+    at: card.id === current.current.id ? current.current.at : card.at,
+    zoom: z,
+    text: reading,
+    full,
+  }
+  const update = (values: Partial<Card>) => {
+    current.current = { ...current.current, ...values }
+    record(current.current)
+  }
+  const pdf = useRef<ViewHandle>(null)
+  function capturePosition() {
+    const at = pdf.current?.current()
+    if (!at) return
+    update({ at })
+    page(at.page)
+  }
+  const { to, lookup } = card
+  const clipped = isClip(to) && !to.asPrinted && !lookup
+  const printed =
+    clipped && to.kind !== 'passage' && to.kind !== 'region' ? clipLabel(book, to) : undefined
+  const { name, summary } = describe(card, book, printed)
+  const type = card.citation || to.kind === 'page' ? 'paper' : to.kind
+  const bodyId = 'item-' + card.uid
+  const bounded = to.kind === 'section' || to.kind === 'appendix' || to.asPrinted
+  const PdfView = bounded ? SectionView : Viewer
+  return (
+    <section
+      className={
+        'stack-item ' +
+        (card.fold ? 'folded' : '') +
+        (clipped ? ' clipped' : '') +
+        (bounded ? ' bounded' : '') +
+        (lookup ? ' pending' : '')
+      }
+      data-kind={type}
+      aria-label={name}
+      onMouseEnter={() => setActive(loc(card.citation?.ref ?? to))}
+      onMouseLeave={() => setActive()}
+    >
+      <div className="stack-heading">
+        <button
+          className="stack-toggle"
+          aria-expanded={!card.fold}
+          aria-controls={bodyId}
+          title={[name, summary].filter(Boolean).join(' · ')}
+          onClick={() => {
+            capturePosition()
+            collapse()
+          }}
+        >
+          {card.fold ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+          <span className="stack-caption">
+            <strong>{name}</strong>
+            {summary && (card.fold || !clipped) && <span>{summary}</span>}
+          </span>
+        </button>
+        {!lookup && (
+          <button
+            className="stack-open"
+            title="Open in main pane"
+            aria-label={'Open ' + name + ' in main pane'}
+            onClick={() => {
+              capturePosition()
+              promote()
+            }}
+          >
+            <span>p. {n + 1}</span>
+            <ArrowUpRight size={13} />
+          </button>
+        )}
+        <Icon className="stack-remove" label={'Remove ' + name} icon={X} size={15} onClick={close} />
+      </div>
+      {!card.fold && (
+        <div id={bodyId} className="stack-body">
+          {lookup ? (
+            <CitationStatus
+              progress={lookup}
+              retry={retry}
+              attach={replace!}
+              external={external}
+              stop={stop}
+            />
+          ) : clipped ? (
+            <ClipView book={book} to={printed ? { ...to, ...printed } : to} excerpt={card.excerpt} />
+          ) : (
+            <>
+              <div className="cardmeta">
+                <small title={book.title}>{book.title}</small>
+                <span className="card-tools">
+                  {replace && (
+                    <Icon
+                      icon={FileInput}
+                      label="Choose a different PDF for this citation"
+                      size={14}
+                      onClick={replace}
+                    />
+                  )}
+                  <Icon
+                    icon={Type}
+                    size={14}
+                    label={reading ? 'Show original PDF' : 'Read extracted text'}
+                    className={reading ? 'on' : ''}
+                    onClick={() => {
+                      capturePosition()
+                      setReading(!reading)
+                      update({ text: !reading })
+                    }}
+                  />
+                  {!reading && (
+                    <Icon
+                      label={full ? 'Trim page margins' : 'Show full page width'}
+                      icon={full ? Minimize : Maximize}
+                      size={13}
+                      onClick={() => {
+                        setFull(!full)
+                        update({ full: !full })
+                      }}
+                    />
+                  )}
+                  <Zoom
+                    small
+                    value={z}
+                    on={(v) => {
+                      update({ zoom: v })
+                      zoom(v)
+                    }}
+                  />
+                </span>
+              </div>
+              {reading && !bounded ? (
+                <TextView
+                  book={book}
+                  to={to}
+                  initial={current.current.at}
+                  zoom={z}
+                  onPage={(at) => {
+                    update({ at })
+                    page(at.page)
+                  }}
+                  showPdf={(at) => {
+                    update({ at, text: false })
+                    setReading(false)
+                  }}
+                />
+              ) : (
+                <PdfView
+                  ref={bounded ? undefined : pdf}
+                  {...(bounded
+                    ? {
+                        reading,
+                        onShowPdf: (at: import('./core.ts').Pos) => {
+                          update({ at, text: false })
+                          setReading(false)
+                        },
+                      }
+                    : {})}
+                  book={book}
+                  highlights={to.asPrinted ? undefined : highlights}
+                  key={card.id}
+                  version={version}
+                  side
+                  full={full}
+                  initial={current.current.at}
+                  zoom={z}
+                  setZoom={(v) => {
+                    zoom(v)
+                    update({ zoom: v })
+                  }}
+                  highlight={to}
+                  onPos={(at) => {
+                    update({ at, zoom: z })
+                    page(at.page)
+                  }}
+                  select={select}
+                  follow={(l) => {
+                    if (l.url) external(l.url)
+                    else if (l.to) pick(book, l.to, l.excerpt)
+                  }}
+                  hover={hover}
+                />
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function External({ url, close }: { url: string; close: () => void }) {
+  return (
+    <Modal title="Open external link?" onClose={close}>
+      <p>This address will open in your default browser.</p>
+      <div className="url">{url}</div>
+      <footer>
+        <button onClick={close}>Cancel</button>
+        <button
+          className="primary"
+          onClick={() => {
+            if (native) void native.external(url)
+            else window.open(url, '_blank', 'noopener,noreferrer')
+            close()
+          }}
+        >
+          <ExternalLink size={15} />
+          Open link
+        </button>
+      </footer>
+    </Modal>
+  )
+}

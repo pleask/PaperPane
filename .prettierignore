@@ -1,0 +1,6 @@
+dist/
+feedback/
+work/
+release/
+node_modules/
+package-lock.json

@@ -1,0 +1,273 @@
+import { useRef, useState, useEffect, type PointerEvent, type RefObject } from 'react'
+import { Plus } from 'lucide-react'
+import { clamp, type Place, type Row } from './core.ts'
+import { edgeAt, lineBands, regionBetween, type Edge, type Side } from './lineRange.ts'
+import type { Paper } from './paper.ts'
+import './margin.css'
+
+type Props = {
+  book: Paper
+  scroll: RefObject<HTMLDivElement | null>
+  pages: { top: number; height: number }[]
+  width: number
+  crop?: number
+  side?: boolean
+  range: number[]
+  onStart: () => void
+  onPick: (to: Place, excerpt: string) => void
+}
+type Drag = { id: number; start: Edge; side: Side; at: number; clientY: number }
+type Preview = { from: Edge; to: Edge; side: Side; dragging: boolean }
+
+const indexed = new WeakMap<
+  HTMLCanvasElement,
+  { rows: Row[]; lines: Record<Side, ReturnType<typeof lineBands>> }
+>()
+
+// Reuse the visible page. The tiny vertical projection supplements font
+// metrics for snapping only. It never becomes the saved image.
+function scan(canvas: HTMLCanvasElement, rows: Row[]) {
+  const cache = indexed.get(canvas)
+  if (cache?.rows === rows) return cache.lines
+  let ink: Uint8Array | undefined
+  try {
+    const tmp = document.createElement('canvas')
+    tmp.width = Math.min(540, canvas.width)
+    tmp.height = Math.min(1800, canvas.height)
+    const ctx = tmp.getContext('2d', { willReadFrequently: true })!
+    ctx.drawImage(canvas, 0, 0, tmp.width, tmp.height)
+    const data = ctx.getImageData(0, 0, tmp.width, tmp.height).data
+    ink = new Uint8Array(tmp.height)
+    for (let y = 0; y < tmp.height; y++) {
+      const base = y * tmp.width * 4
+      for (let i = base; i < base + tmp.width * 4; i += 4) {
+        if (data[i + 3] > 64 && Math.min(data[i], data[i + 1], data[i + 2]) < 190) {
+          ink[y] = 1
+          break
+        }
+      }
+    }
+  } catch {
+    /* PDF text geometry is enough for ordinary pages. */
+  }
+  const lines = { left: lineBands(rows, ink, 'left'), right: lineBands(rows, ink, 'right') }
+  indexed.set(canvas, { rows, lines })
+  return lines
+}
+
+function gutters(rows: Row[], crop: number, width: number, side: boolean) {
+  // Leave both text and links reachable, including narrow page designs.
+  let left = 0.085,
+    right = 0.085
+  for (const r of rows) {
+    if (/^\d+$/.test(r.text) && r.x + r.w < 0.08) continue
+    left = Math.min(left, r.x)
+    right = Math.min(right, 1 - r.x - r.w)
+  }
+  const inset = (x: number) => clamp((x - crop) * width - 3, 0, side ? 28 : 74)
+  return { left: inset(left), right: inset(right) }
+}
+
+export function MarginSelect({
+  scroll,
+  book,
+  pages,
+  width,
+  crop = 0,
+  side = false,
+  range,
+  onPick,
+  onStart,
+}: Props) {
+  const root = useRef<HTMLDivElement>(null)
+  const drag = useRef<Drag | undefined>(undefined)
+  const [preview, paint] = useState<Preview>()
+  const raf = useRef(0)
+  const view = useRef({ pages, book })
+  view.current = { pages, book }
+  const visibleWidth = width * (1 - 2 * crop)
+  const outside = Math.min(
+    side ? 9 : 19,
+    Math.max(0, ((scroll.current?.clientWidth ?? 0) - visibleWidth) / 2),
+  )
+  function locate(clientY: number, side: Side): Edge {
+    // Page nodes are virtualised. The complete layout still tells us where a
+    // drag ends when it crosses a page gap or its starting page unmounts.
+    const { pages, book } = view.current
+    const y = clientY - root.current!.getBoundingClientRect().top
+    let lo = 0,
+      hi = pages.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (y < (pages[mid].top + pages[mid].height + pages[mid + 1].top) / 2) hi = mid
+      else lo = mid + 1
+    }
+    const sheet = book.sheets[lo]
+    const canvas = scroll.current?.querySelector<HTMLCanvasElement>(
+      '.page[data-page="' + (lo + 1) + '"] .render > canvas',
+    )
+    return edgeAt(
+      lo,
+      (y - pages[lo].top) / pages[lo].height,
+      canvas ? scan(canvas, sheet.rows)[side] : lineBands(sheet.rows, undefined, side),
+    )
+  }
+  function update(d: Drag) {
+    const to = locate(d.clientY, d.side)
+    paint((prev) =>
+      prev?.dragging && prev.to.page === to.page && prev.to.top === to.top
+        ? prev
+        : { from: d.start, to, side: d.side, dragging: true },
+    )
+  }
+  function stop() {
+    const active = drag.current
+    drag.current = undefined
+    cancelAnimationFrame(raf.current)
+    if (active && root.current?.hasPointerCapture(active.id))
+      root.current.releasePointerCapture(active.id)
+    paint(undefined)
+  }
+  useEffect(() => {
+    const scroller = scroll.current
+    const scrollMove = () => {
+      if (drag.current) update(drag.current)
+      else paint(undefined)
+    }
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && drag.current) {
+        e.preventDefault()
+        e.stopPropagation()
+        stop()
+      }
+    }
+    window.addEventListener('keydown', cancel, true)
+    window.addEventListener('blur', stop)
+    scroller?.addEventListener('scroll', scrollMove, { passive: true })
+    return () => {
+      stop()
+      window.removeEventListener('keydown', cancel, true)
+      window.removeEventListener('blur', stop)
+      scroller?.removeEventListener('scroll', scrollMove)
+    }
+  }, [book, scroll])
+
+  function autoScroll(last: number) {
+    const d = drag.current,
+      scroller = scroll.current
+    if (!d || !scroller) return
+    const box = scroller.getBoundingClientRect()
+    const band = Math.min(54, box.height * 0.16)
+    const speed =
+      clamp((d.clientY - box.bottom + band) / band) - clamp((box.top + band - d.clientY) / band)
+    const now = performance.now()
+    if (speed && Math.abs(d.clientY - d.at) > 3)
+      scroller.scrollTop += Math.sign(speed) * speed * speed * Math.min(35, now - last) * 0.88
+    raf.current = requestAnimationFrame(() => autoScroll(now))
+  }
+  function start(e: PointerEvent, side: Side) {
+    if (e.button !== 0 || !e.isPrimary || drag.current) return
+    e.preventDefault()
+    e.stopPropagation()
+    onStart()
+    window.getSelection()?.removeAllRanges()
+    const d = {
+      id: e.pointerId,
+      start: locate(e.clientY, side),
+      side,
+      at: e.clientY,
+      clientY: e.clientY,
+    }
+    // Keep capture on the persistent wrapper, not the virtual page handle.
+    root.current!.setPointerCapture(e.pointerId)
+    drag.current = d
+    update(d)
+    autoScroll(performance.now())
+  }
+  function move(e: PointerEvent) {
+    const d = drag.current
+    if (d) {
+      if (e.pointerId !== d.id) return
+      d.clientY = e.clientY
+      update(d)
+    } else if (e.isPrimary && !e.buttons && e.pointerType !== 'touch') {
+      const side = (e.target as HTMLElement).dataset.edge as Side
+      if (!side) return
+      const hit = locate(e.clientY, side)
+      paint((prev) =>
+        prev &&
+        !prev.dragging &&
+        prev.side === side &&
+        prev.from.page === hit.page &&
+        prev.from.top === hit.top
+          ? prev
+          : { from: hit, to: hit, side, dragging: false },
+      )
+    }
+  }
+  function finish(e: PointerEvent) {
+    if (drag.current?.id !== e.pointerId) return
+    const clip = regionBetween(drag.current.start, locate(e.clientY, drag.current.side))
+    stop()
+    if (clip) onPick(clip, '')
+  }
+
+  const clip = preview && regionBetween(preview.from, preview.to)
+  const target = preview?.to
+  return (
+    <div
+      ref={root}
+      className={'margin-select' + (preview?.dragging ? ' dragging' : '')}
+      onPointerMove={move}
+      onPointerUp={finish}
+      onPointerCancel={stop}
+      onLostPointerCapture={stop}
+      onPointerLeave={() => {
+        if (!drag.current) paint(undefined)
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {pages.slice(range[0], range[1] + 1).map(({ top, height }, i) => {
+        const n = range[0] + i
+        const inside = gutters(book.sheets[n].rows, crop, width, side)
+        return (['left', 'right'] as const).map((edge) => (
+          <div
+            className="margin-handle"
+            data-page-index={n}
+            data-edge={edge}
+            key={n + '-' + edge}
+            style={{ top, height, [edge]: -outside, width: outside + inside[edge] }}
+            title="Drag in the margin to add these lines to the sidebar"
+            onPointerDown={(e) => start(e, edge)}
+          />
+        ))
+      })}
+      {clip?.regions?.map(
+        ({ page, rect }) =>
+          page >= range[0] &&
+          page <= range[1] && (
+            <div
+              key={page}
+              className="margin-band"
+              style={{
+                top: pages[page].top + rect.y * pages[page].height,
+                height: rect.h * pages[page].height,
+              }}
+            />
+          ),
+      )}
+      {preview && target && (
+        <span
+          className="margin-marker"
+          data-edge={preview.side}
+          style={{
+            top: pages[target.page].top + ((target.top + target.bottom) / 2) * pages[target.page].height,
+            [preview.side]: -Math.min(8, outside / 2),
+          }}
+        >
+          <Plus size={13} strokeWidth={2.2} />
+        </span>
+      )}
+    </div>
+  )
+}

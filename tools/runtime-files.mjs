@@ -1,0 +1,13 @@
+// The app may only ship the desktop modules listed here. Keep local state,
+// development fixtures and TypeScript declarations out of the bundle.
+export const desktopFiles = [
+  'account.cjs',
+  'arxiv.cjs',
+  'find-paper.cjs',
+  'main.cjs',
+  'preload.cjs',
+  'publications.mjs',
+  'rank.cjs',
+  'research.cjs',
+  'terra-session.cjs',
+]

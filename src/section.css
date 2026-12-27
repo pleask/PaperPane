@@ -1,0 +1,109 @@
+/* The entire card, including the heading and controls, stays compact. */
+.rail .stack-item.bounded:not(.folded) {
+  flex: none;
+  height: auto;
+  min-height: 0;
+  max-height: clamp(245px, 42vh, 430px);
+}
+.rail .stack-item.bounded > .stack-body {
+  flex: 0 1 auto;
+}
+.rail .stack-item.bounded :is(.cardmeta, .stack-heading) {
+  flex-shrink: 0;
+}
+.section-frame {
+  display: flex;
+  flex: 0 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.section-frame > .section-view {
+  min-height: 0;
+  min-width: 0;
+  overflow-y: hidden;
+}
+.section-frame > .section-view::-webkit-scrollbar {
+  width: 0;
+  height: 9px;
+}
+.section-scrollbar {
+  position: relative;
+  flex: none;
+  width: 20px;
+  touch-action: none;
+  cursor: pointer;
+  background: var(--paper);
+  border-top: var(--edge);
+  user-select: none;
+}
+.section-scrollbar::before {
+  content: '';
+  position: absolute;
+  inset: 0 4px;
+  border-radius: 8px;
+  background: var(--wash);
+}
+.section-thumb {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  right: 4px;
+  background: var(--hover);
+  border-radius: 8px;
+  cursor: grab;
+}
+.section-scrollbar:active .section-thumb {
+  cursor: grabbing;
+}
+.section-scrollbar[aria-disabled='false']:is(:hover, :focus-visible, :active) .section-thumb {
+  background: var(--plum);
+}
+.section-scrollbar:focus-visible {
+  outline: 2px solid var(--plum);
+  outline-offset: -2px;
+}
+.section-scrollbar[aria-disabled='true'],
+.section-scrollbar[aria-disabled='true'] .section-thumb {
+  cursor: default;
+}
+.section-scrollbar[aria-disabled='true'] .section-thumb {
+  background: var(--wash);
+}
+.section-view.clip-status {
+  padding: 7px 18px 14px;
+}
+.section-view .section-slice {
+  position: absolute;
+  overflow: clip;
+}
+.section-view .section-slice .page {
+  overflow: clip;
+}
+.passage-frame {
+  padding-block: 8px;
+  background: white;
+}
+.passage-frame .mark {
+  background: #f1bd433a;
+}
+.passage-frame .section-view {
+  background: white;
+  border-top: none;
+}
+.passage-frame .section-slice {
+  box-shadow: none;
+  outline: none;
+}
+.passage-frame .section-scrollbar[aria-disabled='true'] {
+  visibility: hidden;
+}
+.section-view.transcript {
+  background: var(--paper);
+  overflow-anchor: none;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll) transparent;
+}
+.section-view.transcript .inline-link {
+  user-select: none;
+}

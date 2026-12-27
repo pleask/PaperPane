@@ -1,0 +1,602 @@
+import { loc, normal, shorten, type Place } from './core.ts'
+import { columnAt, sectionAt } from './sections.ts'
+import type { Paper } from './paper.ts'
+import { native, explain } from './platform.ts'
+import { backgroundPaper, safeCitationTitle } from './references.ts'
+import { titleKey } from '../desktop/publications.mjs'
+import { resolveCitation, type CitationOptions } from './resolveCitation.ts'
+import { evidenceFor, labels, refsFor, type Evidence } from './evidence.ts'
+import { visualEvidence } from './visualEvidence.ts'
+import type {
+  Answer,
+  AnswerInput,
+  EvidenceItem,
+  PlanSource,
+  Research,
+  ResearchSource,
+  TargetQuery,
+} from './researchTypes.ts'
+
+import type { Card } from './stack.ts'
+import {
+  readCards,
+  activeCards,
+  chooseEvidence,
+  excerptKey,
+  paperTitle,
+  readingContext,
+  topicQuery,
+  type Entry,
+  type LocalExcerpt,
+} from './readingContext.ts'
+
+type Context = Pick<CitationOptions, 'books' | 'obtain' | 'indexed'> & {
+  signal: AbortSignal
+  sidebar?: Card[]
+  report: (study: Research) => void
+}
+const isVisual = (t: Place) => ['table', 'figure', 'equation', 'region'].includes(t.kind)
+const heading = (t?: Place) => (t ? shorten([t.label, t.detail].filter(Boolean).join(' · '), 175) : '')
+const refLabel = (t: Place) =>
+  shorten(t.label === 'Reference' ? t.paperTitle || 'Cited paper' : t.label, 140)
+const sourceName = (t: Place, p?: Paper) => {
+  if (!p?.localCopy) return refLabel(t)
+  const anonymous = p.sheets[0].rows.some(
+    (r) => r.y < 0.45 && /\banonymous (?:author|submission)/i.test(r.text),
+  )
+  return refLabel(t) + (anonymous ? ' · anonymous local copy' : ' · local copy')
+}
+const extractKey = (e: Evidence) => loc(e.to) + '|' + e.text.slice(0, 80)
+
+// A citation identifier such as "cite.smith" is only unique within its PDF.
+const refKey = (bookId: string, ref: Place) => bookId + '/' + loc(ref)
+type Citation = { owner: Paper; ref: Place }
+function catalogue(library: ReturnType<typeof readCards>, seed: LocalExcerpt[], question: string) {
+  const mentions = new Map<string, string>()
+  const relevant = new Set(seed.flatMap((e) => e.refs.map((r) => refKey(e.bookId, r))))
+  const refs: (Citation & { key: string; priority: number })[] = []
+  for (const owner of library.searchable) {
+    for (const sheet of owner.sheets)
+      for (const { to, excerpt } of sheet.links) {
+        if (to?.kind !== 'citation' || !excerpt) continue
+        const key = refKey(owner.id, to)
+        if (!mentions.has(key)) mentions.set(key, shorten(excerpt, 250))
+      }
+    for (const ref of owner.places) {
+      if (ref.kind !== 'citation') continue
+      const key = refKey(owner.id, ref)
+      const named =
+        ref.label.length > 5 && question.toLowerCase().includes(ref.label.split(' ')[0].toLowerCase())
+      refs.push({
+        owner,
+        ref,
+        key,
+        priority:
+          Number(relevant.has(key)) * 4 +
+          Number(named) * 2 +
+          Number(library.source(owner.id) === 'main'),
+      })
+    }
+  }
+  const originals = new Map<string, Citation>(),
+    ids = new Map<string, string>()
+  const references: PlanSource[] = []
+  for (const { owner, ref, key } of refs.sort((a, b) => b.priority - a.priority)) {
+    if (ids.has(key)) continue
+    const id = 'r' + (references.length + 1)
+    ids.set(key, id)
+    originals.set(id, { ref, owner })
+    references.push({
+      id,
+      from: library.source(owner.id),
+      name: refLabel(ref),
+      title: safeCitationTitle(ref) || '',
+      context: relevant.has(key) ? '' : mentions.get(key) || '',
+    })
+    if (references.length === 100) break
+  }
+  return { originals, ids, references }
+}
+
+// A few nearby printed lines disambiguate a number or a short symbol even
+// when the same string occurs hundreds of times elsewhere in the paper.
+function anchorEvidence(book: Paper, study: Research): Evidence | undefined {
+  const at = study.anchor,
+    box = at?.boxes?.[0]
+  if (!at || !box) return
+  const sheet = book.sheets[at.page]
+  if (!sheet) return
+  const center = box.x + box.w / 2,
+    lo = Math.max(0, box.y - 0.078),
+    hi = Math.min(1, (at.boxes?.at(-1)?.y ?? box.y) + 0.085)
+  const nearby = sheet.rows.filter((r) => r.y + r.h > lo && r.y < hi)
+  const column = columnAt(book, { page: at.page, x: center, y: box.y + box.h / 2 })
+  const rows = column?.rows.length
+    ? nearby.filter(
+        (r) =>
+          column.rows.includes(r) ||
+          at.boxes?.some(
+            (b) => b.x < r.x + r.w && r.x < b.x + b.w && b.y < r.y + r.h && r.y < b.y + b.h,
+          ),
+      )
+    : nearby
+  if (!rows.length) return
+  const text = rows
+    .map((r) => r.text)
+    .join(' ')
+    .slice(0, 3000)
+  const to = {
+    ...at,
+    label: 'Selection · p. ' + (at.page + 1),
+    boxes: rows.map(({ x, y, w, h }) => ({ x, y, w, h })),
+    x: center,
+    y: box.y,
+  }
+  const refs = refsFor(sheet, rows)
+  return { text, to, section: sectionAt(book, { page: at.page, x: center, y: box.y }), refs }
+}
+
+function uniqueEvidence(candidates: Evidence[], limit: number) {
+  const seen = new Set<string>()
+  return candidates
+    .filter((e) => {
+      const key = extractKey(e)
+      if (!e.text.trim() || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .slice(0, limit)
+}
+function findMain(book: Paper, study: Research) {
+  const anchor = anchorEvidence(book, study)
+  const q = study.explain
+    ? study.selected || study.question
+    : study.question + ' ' + (study.selected || '')
+  const primary = evidenceFor(book, q, study.explain ? 7 : 12)
+  if (anchor && study.anchor) {
+    const nearby = evidenceFor(book, 'page ' + (study.anchor.page + 1) + ' ' + q, 12)
+      .filter((e) => e.to.page === study.anchor?.page && isVisual(e.to))
+      .sort((a, b) => Math.abs(a.to.y - anchor.to.y) - Math.abs(b.to.y - anchor.to.y))
+    return uniqueEvidence([anchor, ...nearby.slice(0, 2), ...primary], study.explain ? 7 : 12)
+  }
+  return primary
+}
+async function withToken<T>(signal: AbortSignal, operation: (token: string) => Promise<T>) {
+  signal.throwIfAborted()
+  const token = crypto.randomUUID()
+  const stop = () => {
+    void native?.cancelResearch(token).catch(() => {})
+  }
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    const output = await operation(token)
+    signal.throwIfAborted()
+    return output
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
+// A term can occur in captions throughout a paper. Keep those text matches
+// but avoid sending a distant figure merely because its caption uses the term.
+function explanationImages(rows: Entry[], study: Research, cited: boolean) {
+  const selected = normal(study.selected ?? '')
+  const named = new Set(labels(selected).filter((s) => /^(fi|eq|ta)/.test(s)))
+  if (named.size) {
+    const matches = ({ item }: Entry) => labels(item.to.label).some((s) => named.has(s))
+    return [...rows].sort((a, b) => Number(matches(b)) - Number(matches(a)))
+  }
+  // Numbers, formulae, single symbols, graphics and explicit citations
+  // can need an image even when the relevant object is on another page.
+  const words = /\p{L}{2}/u.test(selected) && /^[\p{L}\p{M}\s.'’,()–-]+$/u.test(selected)
+  if (
+    !study.anchor ||
+    cited ||
+    !words ||
+    /\b(fig(?:ure)?s?|tables?|charts?|plots?|diagrams?|eq(?:uation)?s?|et al)\b/i.test(selected)
+  )
+    return rows
+  return rows.filter(({ item }) => item.bookId === study.mainId && item.to.page === study.anchor?.page)
+}
+
+async function imagesFor(rows: Entry[], ctx: Context, max: number) {
+  const visuals: AnswerInput['visuals'] = []
+  for (const { item } of rows) {
+    const p = ctx.books.get(item.bookId)
+    if (!p || !isVisual(item.to)) continue
+    const data = await visualEvidence(p, item.to, ctx.signal).catch(() => undefined)
+    ctx.signal.throwIfAborted()
+    if (data) visuals.push({ id: item.id, data })
+    if (visuals.length >= max) break
+  }
+  return visuals
+}
+
+// Only short terms can trigger the additional lookup. Questions, numbers and
+// arbitrary highlighted passages continue to use their own document.
+function isTerm(term: string) {
+  return (
+    term.length <= 72 &&
+    term.split(' ').length <= 7 &&
+    /\p{L}{2}/u.test(term) &&
+    /^[\p{L}\p{M}\d +–\-‐'’()]+$/u.test(term)
+  )
+}
+function missingDefinition(answer: Answer) {
+  if (!answer.findings.length) return true
+  const explanation = answer.findings.map((f) => f.answer).join(' ')
+  return /\b(no (?:further |additional |more )?(?:details?|information|explanation|definition)|(?:not|isn’t|isn't|doesn’t|doesn't) (?:further )?(?:defin|explain|describ|specif)|(?:only|merely) (?:mentions?|names?|lists?|refers to))\w*/i.test(
+    explanation,
+  )
+}
+
+export async function investigate(book: Paper, base: Research, ctx: Context) {
+  const bridge = native
+  if (!bridge) throw Error('Use the desktop app to ask about a paper.')
+  const { signal, report } = ctx
+  let study = base
+  const publish = (patch: Partial<Research>) => {
+    signal.throwIfAborted()
+    study = { ...study, ...patch }
+    report(study)
+  }
+  const { selected, question } = base
+  const cards = base.explain ? [] : activeCards(ctx.sidebar ?? [], question)
+  const focus = base.anchorBookId ? ctx.books.get(base.anchorBookId) : book
+  const visible = new Set([
+    book,
+    ...cards.filter((c) => !c.study).map((c) => ctx.books.get(c.id)),
+    focus,
+  ])
+  await Promise.all([...visible].map((p) => (p && !p.stopped ? ctx.indexed(p) : undefined)))
+  signal.throwIfAborted()
+  const library = readCards(book, ctx.books, cards, question, focus)
+  const scoped = (p: Paper, items: Evidence[]): LocalExcerpt[] =>
+    items.map((e) => ({ ...e, bookId: p.id }))
+  const main = scoped(book, findMain(book, focus === book ? base : { ...base, anchor: undefined }))
+  const onSide = focus && focus !== book ? scoped(focus, findMain(focus, base)) : []
+  const expanded = topicQuery(question, cards)
+  const clue = expanded === question ? '' : expanded
+  if (clue) main.push(...scoped(book, evidenceFor(book, clue, 4)))
+  if (!main.length && !base.explain)
+    main.push(...scoped(book, evidenceFor(book, 'What is this paper about?', 3)))
+  const extra = library.search(question + ' ' + (selected || ''), 5)
+  if (clue) for (const [i, hits] of library.search(clue, 3).entries()) extra[i].push(...hits)
+  const rawGroups = library.groups.map((g) => g.items)
+  const seed = [...main, ...onSide, ...rawGroups.flat(), ...extra.flat()]
+  const { originals, ids, references } = catalogue(library, seed, expanded)
+  const request = { title: paperTitle(book), selected, question }
+  const seen = new Map<string, Entry>()
+  function entry(e: LocalExcerpt, refId?: string): Entry {
+    const { bookId, to, text, section, refs } = e
+    const key = excerptKey(bookId, to, text)
+    const prev = seen.get(key)
+    if (prev) return prev
+    const id = 'e' + (seen.size + 1)
+    const ref = refId ? originals.get(refId)?.ref : undefined
+    const doc = library.sources.get(bookId)
+    const paper = ctx.books.get(bookId)
+    const item: EvidenceItem = {
+      id,
+      bookId,
+      to,
+      text,
+      section,
+      source: ref ? sourceName(ref, paper) : doc?.name || 'This paper',
+      title: ref?.paperTitle || doc?.title || paperTitle(paper ?? book),
+    }
+    const linked = [
+      ...new Set(refs.map((r) => ids.get(refKey(bookId, r))).filter((v): v is string => !!v)),
+    ].slice(0, 40)
+    const source = refId ?? library.source(bookId)
+    if (!source) throw Error('The source of this excerpt is unavailable.')
+    const data = {
+      id,
+      source,
+      page: to.page + 1,
+      label: shorten(to.label, 225),
+      section: heading(section),
+      text: text.slice(0, 3500),
+      refs: linked,
+    }
+    const value = { item, data }
+    seen.set(key, value)
+    return value
+  }
+  const entries = (rows: LocalExcerpt[]) => rows.map((e) => entry(e))
+  const home = entries(main)
+  const anchor = entries(onSide)
+  const sides = rawGroups.map(entries)
+  const open = extra.map(entries)
+  const frame = (rows: Entry[]) =>
+    readingContext(
+      rows,
+      library.sources,
+      library.groups,
+      sides,
+      selected && focus ? library.source(focus.id) : undefined,
+    )
+  const baseGroups = [anchor, home, ...sides, ...open]
+  const local = chooseEvidence(baseGroups, 52000, 60)
+  const targets: TargetQuery[] = []
+  const warnings: string[] = []
+  if ((ctx.sidebar?.length ?? 0) > cards.length && !base.explain)
+    warnings.push('This sidebar is large. I prioritised the newest and most relevant items.')
+  if (base.anchorBookId && !focus) warnings.push('The PDF containing the selection is no longer open.')
+  if (base.follow && references.length && !base.explain) {
+    publish({
+      progress: 'Checking the paper and its references…',
+      evidence: local.slice(0, 3).map((e) => e.item),
+    })
+    try {
+      const plan = await withToken(signal, (token) =>
+        bridge.planResearch(
+          {
+            ...request,
+            ...frame(local),
+            references,
+            outline: book.outline.map(heading).slice(0, 75),
+            evidence: local.map((e) => e.data),
+          },
+          token,
+        ),
+      )
+      if (plan.query) {
+        home.push(...entries(scoped(book, evidenceFor(book, plan.query, 6))))
+        for (const [index, more] of library.search(plan.query, 5).entries())
+          open[index].push(...entries(more))
+      }
+      targets.push(...plan.targets.filter((t) => originals.has(t.id)))
+    } catch (error) {
+      signal.throwIfAborted()
+      if (/sign in|install|login|authentication|API key/i.test(explain(error))) throw error
+      warnings.push('The reference search was unavailable. I used the material already open.')
+    }
+  } else if (base.follow && base.explain && base.anchor) {
+    // A highlighted citation is an explicit choice. For a term, try the
+    // current paper first so an ordinary definition still costs one turn.
+    const rects = base.anchor.boxes ?? []
+    for (const link of book.sheets[base.anchor.page].links) {
+      const target = link.to
+      if (
+        target?.kind !== 'citation' ||
+        !rects.some(
+          (r) =>
+            r.x < link.rect.x + link.rect.w &&
+            r.x + r.w > link.rect.x &&
+            r.y < link.rect.y + link.rect.h &&
+            r.y + r.h > link.rect.y,
+        )
+      )
+        continue
+      const id = ids.get(refKey(book.id, target))
+      if (id)
+        targets.push({ id, topic: selected || question, query: link.excerpt || selected || question })
+      break
+    }
+  }
+  const records: ResearchSource[] = []
+  const groups = new Map<string, Entry[]>()
+  const progress = () => {
+    const n = records.filter((r) => r.status === 'ready' || r.status === 'unavailable').length
+    const partial = targets.flatMap(({ id }) => groups.get(id)?.slice(0, 1) ?? [])
+    publish({
+      progress: records.some((r) => r.ref.key?.startsWith('background:') && r.status === 'searching')
+        ? 'Looking for the original paper…'
+        : 'Checking cited papers · ' + n + ' of ' + targets.length,
+      sources: records.slice(),
+      evidence: [...partial, ...home.slice(0, 2)].map((e) => e.item),
+    })
+  }
+  async function retrieve() {
+    let next = records.length
+    if (next >= targets.length) return
+    for (const t of targets.slice(next)) {
+      const { owner, ref } = originals.get(t.id)!
+      records.push({ from: owner.id, ref, status: 'queued', topic: t.topic })
+    }
+    const worker = async () => {
+      while (next < targets.length) {
+        signal.throwIfAborted()
+        const index = next++,
+          t = targets[index]
+        const { ref } = records[index]
+        records[index] = { ...records[index], status: 'searching' }
+        progress()
+        try {
+          const sourceSignal = AbortSignal.any([signal, AbortSignal.timeout(34000)])
+          const paper = await resolveCitation(
+            { book: originals.get(t.id)!.owner, to: ref },
+            { books: ctx.books, indexed: ctx.indexed, obtain: ctx.obtain, signal: sourceSignal },
+          )
+          await ctx.indexed(paper)
+          signal.throwIfAborted()
+          const candidates = evidenceFor(paper, normal(t.query), targets.length > 8 ? 4 : 6)
+          if (!candidates.length) throw Error('Couldn’t find a relevant passage in this PDF.')
+          groups.set(
+            t.id,
+            scoped(paper, candidates).map((e) => entry(e, t.id)),
+          )
+          records[index] = { ...records[index], status: 'ready', bookId: paper.id }
+        } catch (e) {
+          signal.throwIfAborted()
+          records[index] = { ...records[index], status: 'unavailable', error: shorten(explain(e), 230) }
+        }
+        progress()
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, targets.length) }, worker))
+  }
+  // Share the excerpt budget across the main paper, cited sources and
+  // sidebar items so one long answer cannot displace the main document.
+  const collect = () =>
+    chooseEvidence([anchor, home, ...targets.map((t) => groups.get(t.id) ?? []), ...sides, ...open])
+  const answerFrom = async (rows: Entry[]): Promise<Answer> => {
+    if (!rows.length)
+      return {
+        summary: '',
+        findings: [],
+        limitation:
+          'No relevant passages were found. Try a more specific term or select the passage on the page.',
+      }
+    publish({
+      progress: base.explain
+        ? groups.size
+          ? 'Reading the source…'
+          : 'Reading the surrounding text…'
+        : 'Writing an answer with sources…',
+      evidence: rows.slice(0, Math.max(3, targets.length + 1)).map((e) => e.item),
+    })
+    // Prefer the pictured sidebar objects when the question refers to them.
+    const pinned = library.groups.flatMap(({ detail }, i) =>
+      ['figure', 'table', 'equation', 'region'].includes(detail.kind) ? sides[i] : [],
+    )
+    const attached = new Set(pinned.map((p) => p.data.id))
+    const topic = normal(question).toLowerCase()
+    const priority = ({ data }: Entry) =>
+      Number(data.label.length >= 4 && topic.includes(data.label.toLowerCase())) * 4 +
+      Number(attached.has(data.id)) * 2 +
+      Number(topic.includes(data.label.toLowerCase().split(' ')[0]))
+    const visualRows = base.explain
+      ? explanationImages(rows, base, targets.length > 0)
+      : [...rows].sort((a, b) => priority(b) - priority(a))
+    const visuals = await imagesFor(visualRows, ctx, base.explain ? 1 : 3)
+    const payload: AnswerInput = {
+      ...request,
+      ...frame(rows),
+      explain: base.explain,
+      visuals,
+      evidence: rows.map((e) => e.data),
+      sources: records.map((r, i) => ({
+        id: targets[i].id,
+        name: sourceName(r.ref, r.bookId ? ctx.books.get(r.bookId) : undefined),
+        title: safeCitationTitle(r.ref) || '',
+        topic: shorten(r.topic, 220),
+        available: r.status === 'ready',
+      })),
+    }
+    return withToken(signal, async (token) => {
+      if (!base.explain || !bridge.onExplanationText) return bridge.answerResearch(payload, token)
+      // This channel carries only the current finding's public answer text.
+      // A cancelled request may still finish after another selection starts.
+      let active = true
+      const unsubscribe = bridge.onExplanationText((event) => {
+        if (
+          !active ||
+          signal.aborted ||
+          event?.token !== token ||
+          typeof event.text !== 'string' ||
+          !event.text.trim() ||
+          event.text.length > 2000
+        )
+          return
+        publish({ preview: event.text })
+      })
+      const close = () => {
+        if (!active) return
+        active = false
+        unsubscribe()
+      }
+      signal.addEventListener('abort', close, { once: true })
+      try {
+        return await bridge.answerResearch(payload, token)
+      } finally {
+        signal.removeEventListener('abort', close)
+        close()
+      }
+    })
+  }
+  await retrieve()
+  let rows = collect()
+  let answer = await answerFrom(rows)
+  const term = normal(selected || '')
+  if (base.explain && base.follow && isTerm(term) && missingDefinition(answer)) {
+    publish({ progress: 'Looking for a definition in the references…', preview: undefined })
+    try {
+      const plan = await withToken(signal, (token) =>
+        bridge.planResearch(
+          {
+            ...request,
+            definition: true,
+            references,
+            outline: [],
+            evidence: local.map((e) => e.data),
+          },
+          token,
+        ),
+      )
+      const background = plan.backgroundTitle?.trim() || ''
+      const matched =
+        background &&
+        [...originals].find(([, { ref }]) => titleKey(ref.paperTitle) === titleKey(background))
+      const query = normal(term + ' ' + plan.query).slice(0, 405)
+      if (plan.query) home.push(...entries(scoped(book, evidenceFor(book, query, 5))))
+      const suggestions = [...plan.targets]
+      if (matched) suggestions.unshift({ id: matched[0], topic: term, query })
+      for (const target of suggestions.slice(0, 3)) {
+        if (targets.length >= 2) break
+        if (originals.has(target.id) && !targets.some((t) => t.id === target.id))
+          targets.push({ ...target, query: normal(term + ' ' + target.query).slice(0, 420) })
+      }
+      const refresh = async () => {
+        await retrieve()
+        const more = collect()
+        if (!more.some((e) => !rows.some((prev) => prev.data.id === e.data.id))) return
+        rows = more
+        answer = await answerFrom(rows)
+      }
+      // Avoid a second pass over the same text when the only new lead
+      // is a background paper. Include any extra local hits with that PDF.
+      if (targets.length > records.length || !background || matched) await refresh()
+      if (!matched && background && missingDefinition(answer)) {
+        const ref = backgroundPaper(
+          background,
+          term,
+          [request.title, ...local.map((e) => e.data.text)],
+          plan.arxiv,
+        )
+        if (ref) {
+          const id = 'r' + (originals.size + 1)
+          originals.set(id, { owner: book, ref })
+          targets.push({ id, topic: term, query })
+          await refresh()
+        }
+      }
+    } catch (error) {
+      signal.throwIfAborted()
+      warnings.push('The additional source lookup failed. ' + shorten(explain(error), 150))
+    }
+    if (missingDefinition(answer)) {
+      const checked = groups.size > 0 ? 'the papers I could check' : 'this paper'
+      answer = {
+        summary: '',
+        findings: [],
+        limitation: 'I couldn’t verify a definition in ' + checked + '.',
+      }
+    }
+  }
+  const used = new Set(answer.findings.flatMap((f) => f.evidence))
+  publish({
+    ...answer,
+    preview: undefined,
+    status: 'complete',
+    progress: '',
+    limitation: [...warnings, answer.limitation].filter(Boolean).join(' '),
+    evidence: rows
+      .filter((e) => used.has(e.item.id))
+      .map(({ item }) => {
+        const paper = ctx.books.get(item.bookId)
+        // Keep the entire source passage, but start near the actual term in
+        // long excerpts. The selection itself already has its exact position.
+        if (!base.explain || !paper || !term || item.to.kind !== 'passage' || item.to === main[0]?.to)
+          return item
+        const line = item.to.boxes?.find((b) =>
+          paper.sheets[item.to.page]?.rows.some(
+            (r) =>
+              r.y === b.y && r.x === b.x && normal(r.text).toLowerCase().includes(term.toLowerCase()),
+          ),
+        )
+        return line ? { ...item, to: { ...item.to, y: line.y, x: line.x } } : item
+      }),
+    sources: records.filter((r) => r.status === 'ready' || !r.ref.key?.startsWith('background:')),
+  })
+}

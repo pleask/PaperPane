@@ -1,0 +1,94 @@
+import type { PlanInput, Plan, AnswerInput, Answer } from './researchTypes.ts'
+import type { Source } from './paper.ts'
+export type Recent = { id: string; name: string }
+export type AccountState = {
+  status: 'checking' | 'signedOut' | 'pending' | 'signedIn' | 'signingOut'
+  error?: string
+}
+interface Bridge {
+  account?: {
+    state: () => Promise<AccountState>
+    onChange: (fn: (state: AccountState) => void) => () => void
+    login: () => Promise<AccountState>
+    cancel: () => Promise<AccountState>
+    logout: () => Promise<AccountState>
+  }
+  mac: boolean
+  initial: () => Promise<string | null>
+  open: () => Promise<Source | null>
+  publication: (url: string | undefined, doi?: string) => Promise<Source>
+  findPaper: (title: string, token: string, skipSite?: string) => Promise<Source>
+  cancelLookup: (token: string) => Promise<void>
+  lookupTitle: (
+    title: string,
+    token: string,
+    hint: { author?: string; coauthor?: string; year?: number },
+  ) => Promise<Source | { publisherDOI: string }>
+  recent: () => Promise<Recent[]>
+  read: (id: string) => Promise<Source>
+  dropped: (f: File) => Promise<Source>
+  onOpen: (f: (id: string) => void) => () => void
+  changed: (f: (id: string) => void) => () => void
+  watch: (id: string, stamp: number) => Promise<void>
+  command: (f: (command: string) => void) => () => void
+  external: (url: string) => Promise<void>
+  clear: () => Promise<void>
+  planResearch: (request: PlanInput, token: string) => Promise<Plan>
+  answerResearch: (request: AnswerInput, token: string) => Promise<Answer>
+  onExplanationText?: (fn: (event: { token: string; text: string }) => void) => () => void
+  prepareReader?: () => Promise<void>
+  cancelResearch: (token: string) => Promise<void>
+}
+declare global {
+  interface Window {
+    paperPane?: Bridge
+  }
+}
+export const native = window.paperPane
+export const errText = (e: unknown) =>
+  e instanceof Error
+    ? e.message.replace(/^Error invoking remote method .*?: Error: /, '')
+    : 'Could not open this document.'
+export function stored<T>(k: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(k) || 'null') ?? fallback
+  } catch {
+    return fallback
+  }
+}
+export function save(k: string, data: unknown) {
+  try {
+    localStorage.setItem(k, JSON.stringify(data))
+  } catch {
+    console.warn('Could not save the reading position.')
+  }
+}
+export async function load(id: string): Promise<Source> {
+  if (id === 'guide') {
+    const response = await fetch('./guide.pdf')
+    if (!response.ok) throw Error('The interactive guide could not be loaded.')
+    return { id: 'guide', name: 'Guide.pdf', data: new Uint8Array(await response.arrayBuffer()) }
+  }
+  if (!native) throw Error('Reopen this file from your computer.')
+  return native.read(id)
+}
+export async function fromFile(file: File): Promise<Source> {
+  if (!file.name.toLowerCase().endsWith('.pdf')) throw Error('Choose a PDF file.')
+  if (native) return native.dropped(file)
+  const data = new Uint8Array(await file.arrayBuffer())
+  const key = await crypto.subtle.digest('SHA-256', data)
+  return {
+    data,
+    id: Array.from(new Uint8Array(key), (x) => x.toString(16).padStart(2, '0')).join(''),
+    name: file.name,
+  }
+}
+export function explain(e: unknown) {
+  const err = errText(e)
+  if (err.includes('ENOENT')) return 'That PDF moved or is unavailable. Open it again from Finder.'
+  if (err.includes('EPERM') || err.includes('EACCES'))
+    return 'PaperPane can’t read this PDF. Try opening it from Finder.'
+  return err
+}
+export const platformMac = native?.mac || /Mac/.test(navigator.platform)
+export const mod = platformMac ? '⌘' : 'Ctrl+'

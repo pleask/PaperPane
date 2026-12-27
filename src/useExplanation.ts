@@ -1,0 +1,80 @@
+import { useEffect, useRef, useState } from 'react'
+import { shorten } from './core.ts'
+import type { CitationOptions } from './resolveCitation.ts'
+import type { Selected } from './Viewer.tsx'
+import type { Research } from './researchTypes.ts'
+import { explain, native } from './platform.ts'
+import { investigate } from './research.ts'
+
+type Library = Pick<CitationOptions, 'books' | 'obtain' | 'indexed'>
+// A text highlight starts a transient reading task. Only pinning copies its
+// complete answer into the persistent sidebar. Closing never starts a retry.
+export function useExplanation(
+  selection: Selected | undefined,
+  auto: boolean,
+  follow: boolean,
+  library: Library,
+) {
+  const [state, set] = useState<{ at: Selected; study: Research }>()
+  const [manual, request] = useState<{ at: Selected }>()
+  const engine = useRef(library)
+  engine.current = library
+  const cache = useRef(new Map<string, Research>())
+  useEffect(() => {
+    if (auto) void native?.prepareReader?.().catch(() => {})
+  }, [auto])
+  useEffect(() => {
+    if (!native || !selection || (!auto && manual?.at !== selection)) return
+    const { book, quote, at } = selection
+    const key = JSON.stringify([book.id, book.stamp, at.page, at.y, at.boxes?.[0]?.x, quote, follow])
+    const cached = cache.current.get(key)
+    if (cached) {
+      set({ at: selection, study: cached })
+      return
+    }
+    const controller = new AbortController()
+    const base: Research = {
+      question: 'What does “' + shorten(quote, 86) + '” mean here?',
+      selected: quote.slice(0, 2400),
+      explain: true,
+      anchor: at,
+      follow,
+      status: 'working',
+      progress: 'Reading this passage…',
+      mainId: book.id,
+      findings: [],
+      evidence: [],
+      sources: [],
+    }
+    const report = (study: Research) => {
+      if (controller.signal.aborted) return
+      if (study.status === 'complete' && study.findings.length) {
+        if (cache.current.size >= 18) cache.current.delete(cache.current.keys().next().value!)
+        cache.current.set(key, study)
+      }
+      set({ at: selection, study })
+    }
+    // Brief selections are usually definitions. For longer passages, leave
+    // extra time to copy or pin before sending any text to the model.
+    const delay = quote.length <= 120 ? 230 : 550
+    const timer = window.setTimeout(
+      () => {
+        report(base)
+        void investigate(book, base, { ...engine.current, signal: controller.signal, report }).catch(
+          (error) => report({ ...base, status: 'failed', progress: explain(error) }),
+        )
+      },
+      manual?.at === selection ? 0 : delay,
+    )
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [selection, auto, follow, manual])
+  return {
+    study: selection && state?.at === selection ? state.study : undefined,
+    run: () => {
+      if (selection) request({ at: selection })
+    },
+  }
+}

@@ -1,0 +1,46 @@
+# Local builds and test artefacts
+node_modules/
+dist/
+release/
+work/
+feedback/
+coverage/
+test-results/
+playwright-report/
+*.app/
+*.dmg
+*.pkg
+*.log
+*.local
+*.tsbuildinfo
+__pycache__/
+.venv/
+.DS_Store
+
+# Documents and personal reading state
+*.pdf
+!/public/guide.pdf
+library.json
+Sources/
+*.sqlite*
+*.db
+*.db-*
+
+# Credentials and local configuration
+.env*
+.npmrc
+.netrc
+.codex/
+ChatGPT/
+auth.json
+credentials.json
+secrets.json
+*.pem
+*.p8
+*.p12
+*.pfx
+*.key
+*.mobileprovision
+*.keychain*
+*.cer
+*.crt

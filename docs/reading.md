@@ -1,0 +1,80 @@
+# Reading with PaperPane
+
+[Download and installation](../README.md#getting-started) · [Sidebar](#using-the-sidebar) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
+
+## ChatGPT settings
+
+Choose **Sign in with ChatGPT** at the bottom of the sidebar. Check whether you want automatic explanations, then sign in through your browser using your own ChatGPT account. Return to PaperPane when sign-in completes. To disconnect, open the document title menu, choose **ChatGPT account** and select **Sign out**. Your saved excerpts and answers remain on this Mac.
+
+**After sign-in, automatic explanations are on by default.** When you select a term, the desktop app waits 230 ms before sending the selection and relevant context to GPT-6.1 Terra using your ChatGPT plan. For passages over 120 characters it waits 550 ms. To keep selections local, turn off **Explain selections automatically** in the document title menu before highlighting. You can still click **Explain**.
+
+If the paper uses a term without explaining it, PaperPane checks relevant references and can look online for an original paper. For instance, selecting **CLIP** can bring up the definition in Radford et al. even if the selection stops just before the citation. Papers found independently are labelled **Background**. To limit term lookups to the current PDF, turn off **Look up terms in other papers** in the document title menu.
+
+## Using the sidebar
+
+- Select text in either pane. **Add to sidebar** saves just the words. **Pin explanation** keeps the explanation and its sources.
+- Drag along either page margin to keep a full-width strip, including diagrams and equations. The strip can span pages.
+- Click a figure, table or equation directly or follow its link. Click the cropped image to enlarge it.
+- Sections and appendices stop at the next heading of the same or higher level. Drag a section's scrollbar to read within it. The mouse wheel scrolls the sidebar. Use **T** for reflowed text and **View in PDF** for the original layout.
+
+Clicking a reference or saved highlight again expands it at the top of the sidebar without duplicating it. Click an item's name to collapse or expand it, or **×** to remove it. Its page number opens the source in the main pane. Drag the divider to resize the sidebar.
+
+## How Ask works
+
+Press **Enter** to ask or **Shift+Enter** for a new line. Select text in either pane and press **⌘K** to ask about that passage. Questions appear in order at the bottom, each with its answer. If you scroll up while an answer is on the way, PaperPane keeps your place.
+
+With **Table 1** open in the guide, ask “How many mistakes did the new method make?” Then try “If it made twice as many, how would that compare to the old method?” PaperPane can use the previous answer to work out what “it” means and check the numbers in the table.
+
+1. PaperPane searches the main paper and full PDFs open in the sidebar. It also checks saved passages, sections, figures, equations, tables, margin selections and evidence from earlier answers. A saved excerpt gives access to that excerpt alone. Open the PDF to search the whole paper.
+2. **Follow citations** is on by default. Terra can refine the search and select up to 16 references from the main paper and open PDFs. Clear this option to skip new lookups while keeping the main paper and sidebar available.
+3. Terra uses previous exchanges to understand follow-ups and links its findings to PDF evidence. For method comparisons it looks for the original descriptions and any changes the citing authors made.
+
+Each question uses the sidebar as it was when you sent it. Folded items still count. Removing a card leaves it out of future questions. A passage can still turn up in a search of the paper, or in another answer you kept. Each paper has its own conversation.
+
+A quotation opens at the relevant lines in the original PDF, with a little surrounding text. Drag its scrollbar to read further or select words to ask a follow-up. Click the section name to read the section, the page number to open the whole PDF or **Keep passage** to save the excerpt separately. **Show text** gives you a plain-text copy. If the original PDF is unavailable, PaperPane keeps the extracted text.
+
+## Opening cited papers
+
+Hover over **Vaswani et al. (2017)** in the guide to see the bibliography entry. Clicking it opens the cited PDF. PaperPane first checks for an attachment or a matching PDF you’ve opened before. It never searches unrelated folders on your computer.
+
+When you follow a reference or ask PaperPane to follow citations, it can request a PDF from a supported publisher or look up a DOI on OpenAlex. Many papers give only authors, a title and an abbreviated venue, such as “In NeurIPS”. PaperPane can look up the title on OpenAlex and, if needed, arXiv. It also tries the title if the publisher’s DOI leads to a record with no available PDF. These searches work while signed out. It compares author names and publication dates locally to distinguish papers that share a title and checks the heading of the downloaded PDF before displaying a search result.
+
+If you’re signed in and the lookup fails, Terra can search for an open copy using the published title. Supported sources include arXiv, OpenReview, ACL Anthology, NeurIPS, PMLR, JMLR, CVF and selected university collections. If you already have a copy, choose **Choose a PDF**. A **Publisher** link appears when the citation or a matching record supplies one.
+
+## Model use and limits
+
+The Mac app includes the native [Codex](https://github.com/openai/codex) runtime. The [Codex app server](https://developers.openai.com/codex/app-server/) manages browser authentication and keeps its own profile under `~/Library/Application Support/PaperPane/ChatGPT/`, separate from any other Codex installation. Ask, explanations and title searches require access to GPT-6.1 Terra through your own ChatGPT plan and count against its limits. API-key sessions are disabled. Never share your Application Support folder or its contents.
+
+Once you’ve signed in with automatic explanations enabled, opening a paper prepares a local Codex process. This starts no model turn and sends no paper content. Each request gets a fresh temporary thread. PaperPane closes the process after five idle minutes or when you quit.
+
+Terra can receive your question, selection, paper title, headings, citation details, excerpts and cropped images. Questions can also include earlier exchanges from this sidebar. Automatic explanations use the selection and its paper without sending the conversation. Selecting a citation can trigger a lookup of that paper. Planning and answering run with web search disabled. For a short term without an adequate explanation, a second pass can check up to two references and suggest one original paper. PaperPane checks the title on a proposed paper before using it. Only a paper title goes to the separate web search. A suggested title alone cannot support a definition.
+
+- Questions can be up to 1,400 characters long. PaperPane includes the first 2,400 characters of a selection.
+- PaperPane considers up to 48 sidebar items, favouring recent exchanges and relevant items in longer sessions. Earlier answers share a budget of 20,000 characters.
+- Answers can use up to 98 excerpts (93,000 characters in total) and three PDF crops. Explanations can use one crop. When supported, definition text appears as it arrives, once the cited excerpt IDs have been checked. Only a completed explanation can be pinned.
+- Terra has 18 seconds per explanation attempt, 12 to plan a missing definition lookup, 20 per title search and 24 for question planning. It has 28 seconds to write the answer, or 44 when more than four additional sources are in context. Downloads take additional time.
+
+## Local files
+
+PaperPane opens PDFs read-only and remembers your place, excerpts and answers per paper. When the main file changes on disk, PaperPane reloads it and looks for the same passage, falling back to the previous page and position. Files open only in the sidebar are not watched. **Clear recent list** removes other papers' saved reading state. Downloads stay in `~/Library/Application Support/PaperPane/Sources/`.
+
+## Shortcuts
+
+| Action                                 | Shortcut        |
+| -------------------------------------- | --------------- |
+| Ask about the paper or selection       | ⌘K              |
+| Send a question or insert a line break | Enter or ⇧Enter |
+| Jump within the main paper             | ⌘-click a link  |
+| Open a PDF or open another alongside   | ⌘O or ⇧⌘O       |
+| Find text or go to a page              | ⌘F or ⌘G        |
+| Show contents, figures and tables      | ⇧⌘L             |
+| Show or hide the sidebar               | ⌘\              |
+| Zoom in, zoom out, fit width           | ⌘+, ⌘−, ⌘0      |
+| Dismiss a preview or dialogue          | Esc             |
+| Show keyboard shortcuts                | ⌘/              |
+
+## Scope
+
+Missing links, unusual headings and distant captions can lead to incomplete sections or crops. Text extraction can mix columns or split words. Scans need OCR for search. Unlock password-protected PDFs first. The desktop app accepts local PDFs up to 350 MB and downloads up to 64 MB.
+
+The only bundled PDF is the four-page guide, which uses invented data.
