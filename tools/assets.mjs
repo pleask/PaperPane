@@ -11,8 +11,15 @@ for (const dep of [
   '@fontsource-variable/inter',
   '@fontsource-variable/newsreader',
   'pdfjs-dist',
+  'pdf-lib',
+  '@pdf-lib/standard-fonts',
+  '@pdf-lib/upng',
+  'pako',
+  'tslib',
 ]) {
   const name = dep.replace('/', '-')
-  const value = readFileSync('node_modules/' + dep + '/LICENSE', 'utf8')
+  const ext =
+    dep === 'tslib' ? '.txt' : dep === 'pdf-lib' || dep === '@pdf-lib/standard-fonts' ? '.md' : ''
+  const value = readFileSync('node_modules/' + dep + '/LICENSE' + ext, 'utf8')
   writeFileSync('dist/licenses/' + name + '.txt', value)
 }

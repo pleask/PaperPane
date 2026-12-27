@@ -1,6 +1,6 @@
 # Reading with PaperPane
 
-[Download and installation](../README.md#getting-started) · [Sidebar](#using-the-sidebar) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
+[Download and installation](../README.md#getting-started) · [Sidebar](#using-the-sidebar) · [Notes](#taking-notes) · [Dark mode](#dark-mode) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
 
 ## ChatGPT settings
 
@@ -19,6 +19,30 @@ If the paper uses a term without explaining it, PaperPane checks relevant refere
 - Sections and appendices stop at the next heading of the same or higher level. Drag a section's scrollbar to read within it. The mouse wheel scrolls the sidebar. Use **T** for reflowed text and **View in PDF** for the original layout.
 
 Clicking a reference or saved highlight again expands it at the top of the sidebar without duplicating it. Click an item's name to collapse or expand it, or **×** to remove it. Its page number opens the source in the main pane. Drag the divider to resize the sidebar.
+
+## Taking notes
+
+In the guide, open **Figure 1**, select **80%** on the first page and press **⌘N**. The editor opens below the figure so you can keep it in sight as you write. Try typing “40 mistakes out of 200. #metrics” and adding a checklist. Choose **Preview** to tick off an item. PaperPane saves as you type. Press **⌘Enter** when you’re done.
+
+![A note about the highlighted 80% on a dark page, with the original chart above the editor](notebook.png)
+
+- Press **⇧⌘H** to highlight a selection without writing a comment. Click the highlight or its margin marker to add one later.
+- Press **⌘N** with nothing selected to write about the current page. Use the note button on a sidebar item to write about a figure, equation or passage. You can also select text in a cited PDF.
+- Pick a colour or pin a note you want to come back to. The editor supports Markdown headings, emphasis, inline code, lists and checkboxes.
+- Open **Notes** with **⇧⌘N**. Search **This paper** or **All papers** for a phrase, a quotation or a tag. **To do** shows notes with unfinished tasks. Click a note’s page link to return to its source.
+- Use **Trash** to restore a deleted note or remove it permanently. Clearing the recent list leaves notes in place.
+
+If you rebuild a paper, PaperPane tries to find the original passage even if the page number changes. Check the location after substantial edits. If the source is unavailable, you can still read the saved quotation and your comment.
+
+### Saving a copy
+
+Use the download button at the top of Notes to export the current search results as Markdown. Under **This paper**, **Annotated PDF** saves a separate copy of the open PDF with the matching highlights and comments. The count excludes notes on other PDFs, including those open in the sidebar. The copy keeps the paper’s original colours. Open it in Preview to read the annotations. If a signed or protected PDF can’t be annotated, use Markdown instead.
+
+Notes are local to this Mac. Export a copy before clearing app data or moving to another computer. PaperPane keeps the contents of your notebook out of Ask. If you’re signed in, [automatic explanations](#chatgpt-settings) can still send the original text you select.
+
+## Dark mode
+
+PaperPane follows macOS, including scheduled changes. In dark mode the page uses warm, light text on a plum background. Photos and figures keep their printed colours. Unlabelled diagrams, scans and unusual layouts can be hard to distinguish from text. Open the document title menu and choose **Keep original PDF colours** to see pages as printed while the rest of the app stays dark.
 
 ## How Ask works
 
@@ -67,6 +91,11 @@ PaperPane opens PDFs read-only and remembers your place, excerpts and answers pe
 
 | Action                                 | Shortcut        |
 | -------------------------------------- | --------------- |
+| Write about a selection or page        | ⌘N              |
+| Show notes                             | ⇧⌘N             |
+| Highlight a selection                  | ⇧⌘H             |
+| Finish editing a note                  | ⌘Enter          |
+| Bold or italic in a note               | ⌘B or ⌘I        |
 | Ask about the paper or selection       | ⌘K              |
 | Send a question or insert a line break | Enter or ⇧Enter |
 | Jump within the main paper             | ⌘-click a link  |

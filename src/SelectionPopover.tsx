@@ -4,6 +4,8 @@ import {
   Copy,
   LoaderCircle,
   MessageCircleQuestion,
+  NotebookPen,
+  Highlighter,
   Pin,
   Plus,
   RotateCw,
@@ -25,6 +27,7 @@ type Props = {
   books: Map<string, Paper>
   auto: boolean
   add: () => void
+  note: (highlight?: boolean) => void
   ask: () => void
   pin: () => void
   explain: () => void
@@ -143,6 +146,7 @@ export function SelectionPopover({
   books,
   auto,
   add,
+  note,
   ask,
   pin,
   explain,
@@ -179,6 +183,13 @@ export function SelectionPopover({
         <button onClick={add} title="Save just the selected text in the sidebar">
           <Plus size={15} />
           Add to sidebar
+        </button>
+        <button onClick={() => note()} title="Write a note about this passage">
+          <NotebookPen size={14} />
+          Note
+        </button>
+        <button onClick={() => note(true)} title="Highlight in Notes" aria-label="Highlight in Notes">
+          <Highlighter size={14} />
         </button>
         {native && !panel && (
           <button onClick={explain} title="Explain this passage with Terra">

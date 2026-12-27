@@ -41,7 +41,12 @@ function scan(canvas: HTMLCanvasElement, rows: Row[]) {
     for (let y = 0; y < tmp.height; y++) {
       const base = y * tmp.width * 4
       for (let i = base; i < base + tmp.width * 4; i += 4) {
-        if (data[i + 3] > 64 && Math.min(data[i], data[i + 1], data[i + 2]) < 190) {
+        if (
+          data[i + 3] > 64 &&
+          (canvas.dataset.dark
+            ? Math.max(data[i], data[i + 1], data[i + 2]) > 98
+            : Math.min(data[i], data[i + 1], data[i + 2]) < 190)
+        ) {
           ink[y] = 1
           break
         }

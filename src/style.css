@@ -17,8 +17,7 @@
     sans-serif;
   color: var(--ink);
   font-size: 13px;
-  /* Elvet Research, smoky plum on warm paper. Rendered PDF pages
-     retain their original colours. */
+  /* Elvet Research, smoky plum on warm paper. */
   --ink: #342a36;
   --dim: #645867;
   --plum: #504257;
@@ -77,11 +76,11 @@ input:focus-visible,
   outline-offset: 1px;
 }
 button:not(:disabled):hover {
-  background: #342a360d;
+  background: var(--button-hover, #342a360d);
   color: var(--ink);
 }
 button:not(:disabled):active {
-  background: #342a361b;
+  background: var(--button-active, #342a361b);
 }
 svg {
   flex: none;

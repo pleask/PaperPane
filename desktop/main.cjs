@@ -84,7 +84,10 @@ async function read(id) {
   const data = await fsp.readFile(item.path)
   if (!data.subarray(0, 1024).includes('%PDF-')) throw Error('This file is not a PDF.')
   const localCopy = path.dirname(item.path) !== path.join(app.getPath('userData'), 'Sources')
-  return { id, name: item.name, data: new Uint8Array(data), stamp: stat.mtimeMs, localCopy }
+  // Same bytes at another path may be a renamed or moved paper. This
+  // local identifier never goes into an answer or a shared PDF.
+  const contentId = createHash('sha256').update(data).digest('hex')
+  return { id, name: item.name, data: new Uint8Array(data), stamp: stat.mtimeMs, localCopy, contentId }
 }
 function send(event, payload) {
   if (window && !window.isDestroyed()) window.webContents.send(event, payload)
@@ -215,6 +218,72 @@ handle('publication', async (url, doi, token) => {
   if (token !== undefined) return search(token, open)
   return read(remember(await open()).id)
 })
+// Exports always go through the native save panel. The renderer supplies
+// bytes or Markdown, never a destination path.
+handle('export-notes', async (title, contents) => {
+  if (
+    typeof title !== 'string' ||
+    typeof contents !== 'string' ||
+    !contents.trim() ||
+    Buffer.byteLength(contents) > 32 * 1024 * 1024
+  )
+    throw Error('Invalid notes export.')
+  return saveCopy(title, contents, false)
+})
+handle('export-annotations', async (title, bytes) => {
+  if (
+    typeof title !== 'string' ||
+    !(bytes instanceof Uint8Array) ||
+    bytes.byteLength > 400 * 1024 * 1024 ||
+    Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(5, bytes.byteLength)).toString() !== '%PDF-'
+  )
+    throw Error('Invalid PDF export.')
+  return saveCopy(title, bytes, true)
+})
+async function saveCopy(title, contents, pdf) {
+  const base =
+    title
+      .normalize('NFC')
+      .replace(/[\\/:*?"<>|\p{Cc}\p{Cf}]/gu, ' ')
+      .replace(/^\.+/, '')
+      .trim()
+      .slice(0, 90) || 'PaperPane'
+  const result = await dialog.showSaveDialog(window, {
+    title: pdf ? 'Save an annotated copy' : 'Export notes',
+    defaultPath: base + (pdf ? ' – annotated.pdf' : ' – notes.md'),
+    filters: pdf ? [{ name: 'PDF', extensions: ['pdf'] }] : [{ name: 'Markdown', extensions: ['md'] }],
+    properties: ['showOverwriteConfirmation', 'createDirectory'],
+  })
+  if (result.canceled || !result.filePath) return false
+  if (!(pdf ? /\.pdf$/i : /\.md$/i).test(result.filePath)) throw Error('Choose the matching file type.')
+  if (pdf) {
+    const target = await fsp.realpath(result.filePath).catch(() => path.resolve(result.filePath))
+    // A symlink or a second hard link may name the same source.
+    if (watch) {
+      const [a, b] = await Promise.all(
+        [watch, result.filePath].map((p) => fsp.stat(p).catch(() => null)),
+      )
+      if (a && b && a.dev === b.dev && a.ino === b.ino)
+        throw Error('Choose a new file to preserve the original PDF.')
+    }
+    const paths = new Set([watch, ...library.map((f) => f.path)].filter(Boolean))
+    for (const source of paths) {
+      if (path.resolve(source) === target || path.resolve(source) === path.resolve(result.filePath))
+        throw Error('Choose a new file to preserve the original PDF.')
+    }
+  }
+  const temp = path.join(
+    path.dirname(result.filePath),
+    '.paperpane-' + require('node:crypto').randomUUID() + '.tmp',
+  )
+  try {
+    await fsp.writeFile(temp, contents, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+    await fsp.rename(temp, result.filePath)
+  } finally {
+    await fsp.rm(temp, { force: true })
+  }
+  return true
+}
 handle('clear', () => {
   library = library.filter((f) => f.path === watch)
   save()
@@ -296,7 +365,7 @@ function create() {
     minHeight: 570,
     title: 'PaperPane',
     show: false,
-    backgroundColor: '#f2f0e9',
+    backgroundColor: require('electron').nativeTheme.shouldUseDarkColors ? '#29232f' : '#f2f0e9',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 19, y: 22 },
     webPreferences: {
@@ -394,6 +463,8 @@ app.whenReady().then(async () => {
     {
       label: 'File',
       submenu: [
+        action('New note', 'CmdOrCtrl+N', 'new-note'),
+        action('Highlight in Notes', 'CmdOrCtrl+Shift+H', 'highlight'),
         action('Open PDF…', 'CmdOrCtrl+O', 'open'),
         action('Open alongside…', 'CmdOrCtrl+Shift+O', 'beside'),
         { type: 'separator' },
@@ -405,6 +476,7 @@ app.whenReady().then(async () => {
       label: 'View',
       submenu: [
         action('Ask about this paper…', 'CmdOrCtrl+K', 'ask'),
+        action('Notes', 'CmdOrCtrl+Shift+N', 'notes'),
         action('Find in paper…', 'CmdOrCtrl+F', 'find'),
         action('Go to page…', 'CmdOrCtrl+G', 'goto'),
         action('Contents', 'CmdOrCtrl+Shift+L', 'outline'),

@@ -2,7 +2,7 @@
 
 PaperPane is a PDF reader for research papers on the Mac. Click a figure, a footnote, an appendix or a citation and it opens beside the paragraph you’re reading. You can keep several things open at once without losing your place.
 
-**[Download PaperPane for Mac](https://github.com/pleask/PaperPane/releases/download/v0.5.1/PaperPane-0.5.1-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.5.1)
+**[Download PaperPane for Mac](https://github.com/pleask/PaperPane/releases/download/v0.6.0/PaperPane-0.6.0-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.6.0)
 
 [![Opening the Vision Transformer diagram beside the paragraph that cites it. Click for the full demo.](docs/demo.gif)](https://github.com/pleask/PaperPane/releases/download/v0.5.1/PaperPane-demo.mp4)
 
@@ -24,6 +24,12 @@ To try your own paper, drop it on the window or press **⌘O**. Drag down either
 
 ![PaperPane showing a paper on the left and a question, a chart and a table from other pages on the right](docs/alongside.png)
 
+## Taking notes
+
+Select a passage and press **⌘N** to write beside it, or **⇧⌘H** to highlight it. You can also take notes on a figure, an equation or a paper you’re reading in the sidebar. Open **Notes** with **⇧⌘N** to search across papers, jump back to a passage or export your notes as Markdown or an annotated PDF.
+
+PaperPane follows your Mac’s appearance. In dark mode, printed pages turn deep plum while figures keep their original colours. [See the notebook in dark mode](docs/reading.md#taking-notes).
+
 ## Asking about a paper
 
 Choose **Sign in with ChatGPT** at the bottom of the sidebar to enable questions and explanations. PaperPane includes Codex and uses your own ChatGPT plan. You don’t need a separate installation or an API key.
@@ -32,7 +38,7 @@ Select a term for an explanation, or press **⌘K** to ask a question. With the 
 
 ## What leaves your Mac
 
-Reading and clipping local PDFs work offline. Opening a citation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, Terra can search for a copy using the published title. You can also attach a PDF yourself.
+You can read, annotate and export local PDFs offline. PaperPane saves your notes on this Mac and keeps them out of AI requests. Opening a citation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, Terra can search for a copy using the published title. You can also attach a PDF yourself.
 
 When you use AI, OpenAI receives your question or selection and relevant evidence, which may include text, figures and earlier answers. **Automatic explanations are on by default after sign-in.** You can turn them off before signing in or later from the document title menu. See [data and account settings](docs/reading.md#model-use-and-limits) before working with sensitive papers.
 

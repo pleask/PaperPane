@@ -1,27 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import { Check, Copy, X } from 'lucide-react'
+import { displayPaper, useDarkPaper } from './appearance.ts'
 import { clipBounds, clipContinuations } from './clips.ts'
 import { clamp, type Place, type Rect } from './core.ts'
 import type { Paper } from './paper.ts'
 import './clip.css'
 
 type Props = { book: Paper; to: Place; excerpt: string }
-type Crop = { page: PDFPageProxy; box: Rect; aspect: number }
+type Crop = { page: PDFPageProxy; box: Rect; aspect: number; paper?: Paper }
 
-function cropOf(page: PDFPageProxy, box: Rect): Crop {
+function cropOf(page: PDFPageProxy, box: Rect, paper?: Paper): Crop {
   const view = page.getViewport({ scale: 1 })
   const aspect = (view.width * box.w) / (view.height * box.h)
   if (!(aspect > 0 && Number.isFinite(aspect) && box.w > 0 && Number.isFinite(box.x + box.y)))
     throw Error('Invalid crop')
-  return { page, box, aspect }
+  return { page, box, aspect, paper }
 }
 
 export function ClipView({ book, to, excerpt }: Props) {
   // Search hits carry the matched words in snippet. Their excerpt can be the original query.
   const text = 'snippet' in to && typeof to.snippet === 'string' ? to.snippet : excerpt
   return (
-    <div className="clip-view">
+    <div className="clip-view" data-clip={to.kind}>
       {to.kind === 'passage' ? (
         <Passage key={text} text={text} />
       ) : (
@@ -109,7 +110,7 @@ function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { prev
           throw Error('Missing page coordinates')
         }
         const segments = await Promise.all(
-          to.regions.map(async ({ page, rect }) => cropOf(await book.pdf.getPage(page + 1), rect)),
+          to.regions.map(async ({ page, rect }) => cropOf(await book.pdf.getPage(page + 1), rect, book)),
         )
         if (live && !book.stopped) {
           setCrops(segments)
@@ -119,7 +120,7 @@ function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { prev
       }
       const [page, box] = await Promise.all([book.pdf.getPage(to.page + 1), clipBounds(book, to)])
       if (!live || book.stopped) return
-      const first = cropOf(page, box)
+      const first = cropOf(page, box, to.kind === 'figure' ? undefined : book)
       setFailed(false)
       if (to.kind !== 'table') return setCrops([first])
       // Show the first page while checking for continuation marks on subsequent pages.
@@ -127,7 +128,7 @@ function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { prev
       const more = await clipContinuations(book, to, box)
       if (!live || book.stopped) return
       const rest = await Promise.all(
-        more.map(async ({ page, rect }) => cropOf(await book.pdf.getPage(page + 1), rect)),
+        more.map(async ({ page, rect }) => cropOf(await book.pdf.getPage(page + 1), rect, book)),
       )
       if (live && !book.stopped) setCrops([first, ...rest])
     }
@@ -259,6 +260,7 @@ function Frame({
 }
 
 function Bitmap({ crop, description }: { crop: Crop; description: string }) {
+  const dark = useDarkPaper()
   const root = useRef<HTMLSpanElement>(null)
   const [failed, setFailed] = useState(false)
   useLayoutEffect(() => {
@@ -269,7 +271,7 @@ function Bitmap({ crop, description }: { crop: Crop; description: string }) {
       timer: number | undefined,
       lastWidth = 0
 
-    async function draw(pixels: number) {
+    async function draw(pixels: number, id: number) {
       const canvas = document.createElement('canvas')
       canvas.width = pixels
       canvas.height = Math.max(1, Math.round(pixels / aspect))
@@ -282,6 +284,8 @@ function Bitmap({ crop, description }: { crop: Crop; description: string }) {
         transform: [1, 0, 0, sy, -box.x * viewport.width, -box.y * viewport.height * sy],
       })
       await task.promise
+      if (dark && crop.paper && id === generation)
+        await displayPaper(canvas, crop.paper, page.pageNumber - 1, box, () => id === generation)
       return canvas
     }
 
@@ -312,7 +316,7 @@ function Bitmap({ crop, description }: { crop: Crop; description: string }) {
       timer = window.setTimeout(
         async () => {
           try {
-            const canvas = await draw(pixels)
+            const canvas = await draw(pixels, current)
             if (current !== generation) return
             host.replaceChildren(canvas)
             setFailed(false)
@@ -339,7 +343,7 @@ function Bitmap({ crop, description }: { crop: Crop; description: string }) {
       window.removeEventListener('resize', resize)
       cancel()
     }
-  }, [crop])
+  }, [crop, dark])
   return (
     <span
       className="clip-bitmap"

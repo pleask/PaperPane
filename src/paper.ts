@@ -25,7 +25,14 @@ import {
 } from './core.ts'
 GlobalWorkerOptions.workerSrc = worker
 
-export type Source = { id: string; name: string; data: Uint8Array; stamp?: number; localCopy?: boolean }
+export type Source = {
+  id: string
+  name: string
+  data: Uint8Array
+  contentId?: string
+  stamp?: number
+  localCopy?: boolean
+}
 const base = (dir: string) => new URL('./' + dir + '/', document.baseURI).href
 type RawDest = string | any[] | null
 type Bookmarks = NonNullable<Awaited<ReturnType<PDFDocumentProxy['getOutline']>>>
@@ -50,6 +57,7 @@ export class Paper {
   name: string
   title: string
   stamp: number
+  contentId?: string
   localCopy: boolean
   pdf: PDFDocumentProxy
   sheets: Sheet[] = []
@@ -69,6 +77,7 @@ export class Paper {
     this.name = file.name
     this.title = file.name.replace(/\.pdf$/i, '')
     this.stamp = file.stamp || 0
+    this.contentId = file.contentId
     this.localCopy = Boolean(file.localCopy)
   }
   static async open(file: Source) {

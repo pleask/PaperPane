@@ -9,6 +9,30 @@ const equation = /\(\s*([a-z]?\.?\d+(?:\.\d+)*[a-z]?)\s*\)$/i
 const end = (r: Rect) => r.x + r.w
 const middle = (r: Rect) => r.y + r.h / 2
 
+// Use the same caption grammar for both clipping and night reading.
+export function figureAnchors(rows: Row[], page: number): Place[] {
+  const figures: Place[] = []
+  for (const row of rows) {
+    const m = caption.exec(row.text)
+    // A reference such as “Figure 2.1 shows…” can otherwise parse as
+    // a caption for Figure 2, with a full stop immediately before the 1.
+    if (
+      m?.[1].toLowerCase().startsWith('f') &&
+      !(/\.$/.test(m[0]) && /^\d/.test(row.text.slice(m[0].length)))
+    ) {
+      figures.push({
+        kind: 'figure',
+        page,
+        label: 'Figure ' + m[2],
+        key: 'figure.' + m[2],
+        x: row.x,
+        y: row.y,
+      })
+    }
+  }
+  return figures
+}
+
 // Hyperref destinations like table.caption.12 can point to printed Table 6.
 // A destination at the top of a chart may be far above its caption.
 function marker(rows: Row[], to: Place) {
@@ -283,4 +307,115 @@ export function continuedTable(rows: Row[], header: Row, frame: Rect, mask?: Ink
   if (runs[last].bottom < header.y + 2 * header.h) return
   const { y, h } = bounds(runs, first, last, frame.x, end(frame))
   return { x: frame.x, y, w: frame.w, h }
+}
+
+// The artwork and its labels retain the publisher's colours. The prose
+// caption below (or above) it uses the same palette as the rest of the page.
+export function figureArt(rows: Row[], to: Place, ink?: Ink): Rect | undefined {
+  const { hit, lines, left, right } = inspect(rows, to)
+  if (!hit || !lines.length) return
+  const label = hit.r
+  const top = label.y,
+    em = label.h
+  const last = lines.at(-1)!,
+    bottom = last.y + last.h
+  // A wrapfigure can occupy just the outer third of an otherwise
+  // single-column page. Stop at the repeated edge of the adjoining prose.
+  const nearby = rows.filter((r) => r.y < top && r.y > top - 0.2 && r.text.length >= 26)
+  const before = nearby.filter((r) => end(r) <= label.x + 0.002 && end(r) > label.x - 0.043)
+  const after = nearby.filter((r) => r.x >= end(label) - 0.002 && r.x < end(label) + 0.043)
+  const a = before.length >= 3 ? Math.max(left, label.x - 0.007) : left
+  const b = after.length >= 3 ? Math.min(right, end(label) + 0.007) : right
+  const local = rows.filter((r) => r.x + r.w / 2 >= a && r.x + r.w / 2 <= b)
+  const frame = clipGeometry(rows, to, ink)
+  const above = top - frame.y,
+    below = frame.y + frame.h - bottom
+  const min = Math.max(0.033, em * 2.9)
+  const up = above >= below && above >= min
+  let start = up ? frame.y : top
+  let x0 = up ? Math.max(a, frame.x) : b,
+    x1 = up ? Math.min(b, end(frame)) : a
+  // A second plot or a labelled subfigure can be farther from the
+  // caption than the gap between paragraphs. Extend across that gap
+  // only when there is uninterrupted artwork on the other side.
+  const runs = bands(local, a, b, ink)
+  const panels = local.filter(
+    (r) => r.y < top && top - r.y < 0.6 && /^\([a-h]\)\s/i.test(r.text) && r.w > 0.14,
+  )
+  const ceiling = rows.reduce(
+    (limit, r) =>
+      r.y < top - em * 1.45 && r.x < b - 0.045 && end(r) > a + 0.045 && caption.test(r.text)
+        ? Math.max(limit, r.y + r.h)
+        : limit,
+    0,
+  )
+  for (let j = runs.length - 1; j >= 0; j--) {
+    const run = runs[j]
+    if (
+      run.top >= start ||
+      run.bottom > top + 0.002 ||
+      run.bottom - run.top < em * 1.55 ||
+      run.right - run.left < 0.055
+    )
+      continue
+    if (run.top < ceiling) break
+    const gap = start - run.bottom
+    const panel = panels.find((r) => r.y > run.bottom && r.y < start)
+    if (gap > Math.max(panel ? 0.15 : 0.08, 4 * em)) break
+    const between = local.filter((r) => middle(r) > run.bottom && middle(r) < start)
+    if (
+      between.some(
+        (r) =>
+          caption.test(r.text) ||
+          (r.text.length > 40 &&
+            r.w > (b - a) * 0.5 &&
+            !(panel && r.y >= panel.y && r.y < panel.y + em * 4)),
+      )
+    )
+      break
+    const head = between.find((r) => r.y - run.bottom < em * 1.8 && r.y < top && r.h >= em * 1.12)
+    if (head) break
+    start = Math.max(ceiling, run.top - 0.01)
+    x0 = Math.min(x0, Math.max(a, run.left - 0.016))
+    x1 = Math.max(x1, Math.min(b, run.right + 0.016))
+  }
+  if (top - start >= min && x0 < x1) {
+    if (!up || start < frame.y - 0.01) {
+      // Panel titles or a legend can sit just above the first drawn mark.
+      const lead = local.filter(
+        (r) => r.y >= ceiling && r.y >= 0.07 && r.y >= start - 0.12 && r.y < start + 0.004,
+      )
+      const gap = lead.length === 1 && top - start > 0.45 ? 0.12 : 0.04
+      for (const row of lead) {
+        if (
+          row.y < start - gap ||
+          row.text.length > 38 ||
+          row.h > (gap > 0.1 ? 2.2 : 1.3) * em ||
+          caption.test(row.text)
+        )
+          continue
+        start = Math.max(ceiling, Math.min(start, row.y - 0.006))
+        x0 = Math.min(x0, Math.max(a, row.x - 0.014))
+        x1 = Math.max(x1, Math.min(b, end(row) + 0.014))
+      }
+    }
+    if (a !== left || b !== right) {
+      const first = runs.find((run) => run.bottom > start && run.top < top)
+      if (first) start = Math.max(start, first.top - 0.01)
+    }
+    // Running headers and the rules below them are outside the figure.
+    const header = rows.find(
+      (r) =>
+        r.y < 0.07 && r.y >= start - 0.012 && r.text.length > 15 && r.w > 0.22 && end(r) > a && r.x < b,
+    )
+    if (header && top - header.y > 0.085) start = Math.max(start, header.y + header.h + 0.004)
+    return { x: x0, y: start, w: x1 - x0, h: top - start - 0.003 }
+  }
+  if (
+    below >= min &&
+    !local.some(
+      (r) => r.y > bottom && r.y < frame.y + frame.h && r.w > (b - a) * 0.54 && r.text.length > 43,
+    )
+  )
+    return { ...frame, y: bottom + 0.003, h: below - 0.003 }
 }

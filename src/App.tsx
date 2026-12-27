@@ -1,3 +1,7 @@
+import { toggleOriginal, useDarkPaper, useSystemDark } from './appearance.ts'
+import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
+import { NoteContext } from './NoteLayer.tsx'
+import { pageNote, location, type Note } from './notes.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
 import { useExplanation } from './useExplanation.ts'
@@ -12,6 +16,7 @@ import {
   CircleHelp,
   FilePlus2,
   MessageCircleQuestion,
+  NotebookPen,
   CircleUserRound,
   FolderOpen,
   History,
@@ -27,6 +32,7 @@ import {
   loc,
   pagePlace,
   bookmark,
+  sourceExcerpt,
   resume,
   type Bookmark,
   type Jump,
@@ -99,6 +105,7 @@ export default function App() {
     serial = useRef(0)
   const fileAction = useRef<{ mode: OpenAs }>({ mode: 'main' })
   const inputHandler = useRef<(mode: OpenAs, p: Paper) => void>(() => {})
+  const notebookSession = useRef<NotebookSession>({})
   const activeSave = useRef<() => void>(() => {})
   const ignore = useRef(false)
   const opening = useRef(new Map<string, Promise<Paper>>())
@@ -282,6 +289,7 @@ export default function App() {
       {book ? (
         <Desk
           key={generation}
+          notebookSession={notebookSession}
           {...{ book, version, open, tell, recents, fresh, activeSave, inputHandler }}
           books={books.current}
           obtain={register}
@@ -332,6 +340,7 @@ type DeskProps = {
   books: Map<string, Paper>
   obtain: (src: Source) => Promise<Paper>
   indexed: (p: Paper) => Promise<void>
+  notebookSession: { current: NotebookSession }
   activeSave: { current: () => void }
   inputHandler: { current: (mode: OpenAs, p: Paper) => void }
 }
@@ -346,8 +355,11 @@ function Desk({
   recents,
   fresh,
   activeSave,
+  notebookSession,
   inputHandler,
 }: DeskProps) {
+  const night = useSystemDark(),
+    darkPaper = useDarkPaper()
   const setup = useMemo(() => getSession(book), [book])
   const restore = (c?: Card) => (c && books.has(c.id) ? adjustCard(c, books.get(c.id)!) : undefined)
   const [pos, move] = useState<Anchor>({ ...setup.position, span: 1 }),
@@ -373,6 +385,21 @@ function Desk({
   const [active, focus] = useState<string>(),
     [peek, setPeek] = useState<Hover>(),
     [selection, select] = useState<Selected>()
+  const nb = useNotebook(
+    book,
+    books,
+    version,
+    notebookSession,
+    () => {
+      toggle(true)
+      select(undefined)
+      hover()
+      documentMenu(false)
+      draw(undefined)
+      window.getSelection()?.removeAllRanges()
+    },
+    tell,
+  )
   const questionField = useRef<HTMLTextAreaElement>(null)
   const [focusRequest, requestQuestionFocus] = useState(0)
   // The shortcut may also have to reveal the sidebar. Focus once React
@@ -451,7 +478,33 @@ function Desk({
     setPeek(undefined)
     if (h && !sizing) hoverTimer.current = window.setTimeout(() => setPeek(h), 390)
   }
+  function annotate(s?: Selected, highlight = false) {
+    if (s) nb.begin(s.book, s.at, s.quote, highlight)
+    else nb.begin(book, pageNote(latest.current))
+    if (highlight) {
+      select(undefined)
+      window.getSelection()?.removeAllRanges()
+    }
+  }
+  async function reveal(note: Note) {
+    try {
+      const source = books.get(note.source) ?? (await obtain(await load(note.source)))
+      if (!source.ready) await indexed(source)
+      if (book.stopped || source.stopped) return
+      const to = location(nb.state.items.find((n) => n.id === note.id) ?? note, source)
+      if (source === book) {
+        mainJump(to)
+        return
+      }
+      // Keep the reading session intact when a note cites a second PDF.
+      pick(source, to.kind === 'page' ? { ...to, label: source.title } : sourceExcerpt(to), note.quote)
+    } catch {
+      tell('Reopen ' + note.file + ' to show this note in its paper.')
+    }
+  }
   const pick: Pick = (p, t, q = '') => {
+    if (nb.panel?.mode === 'list') nb.close()
+    if (nb.expanded) nb.expand(false)
     focus(undefined)
     hover()
     select(undefined)
@@ -492,6 +545,7 @@ function Desk({
     documentMenu(false)
     toggle(true)
     if (at) setQuestionContext(at)
+    nb.close()
     requestQuestionFocus((n) => n + 1)
     select(undefined)
     window.getSelection()?.removeAllRanges()
@@ -523,6 +577,15 @@ function Desk({
     documentMenu(false)
     hover()
     if (id === 'ask' && !document.querySelector('dialog[open]')) askAbout(selection)
+    if (id === 'notes') {
+      if (nb.panel && show) nb.close()
+      else nb.list()
+    }
+    if (id === 'new-note') annotate(selection)
+    if (id === 'highlight') {
+      if (selection) annotate(selection, true)
+      else tell('Select a passage to highlight it in Notes.')
+    }
     if (id === 'open') open()
     if (id === 'beside') open('side')
     if (id === 'guide') open('main', 'guide')
@@ -543,11 +606,14 @@ function Desk({
         else if (selection) select(undefined)
         else if (drawer) draw(undefined)
         else if (peek) hover()
+        else if (nb.panel && show) nb.finish()
         return
       }
       if (ctrl) {
         const cmd = (
           {
+            n: e.shiftKey ? 'notes' : 'new-note',
+            h: e.shiftKey ? 'highlight' : '',
             o: e.shiftKey ? 'beside' : 'open',
             g: 'goto',
             f: 'find',
@@ -613,6 +679,11 @@ function Desk({
         book={b}
         highlights={highlights.get(b.id)}
         {...{ version, pick, record, hover, external, select }}
+        annotate={(page) => {
+          const at = current(c).at
+          const anchor = c.to.kind === 'page' ? pageNote(at.page === page ? at : { page, y: 0 }) : c.to
+          nb.begin(b, anchor, anchor.kind === 'passage' ? c.excerpt : '')
+        }}
         promote={() => showMain(c)}
         close={() => {
           focus(undefined)
@@ -763,6 +834,20 @@ function Desk({
                 </>
               )}
               <hr />
+              {night && (
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={!darkPaper}
+                  onClick={() => {
+                    toggleOriginal()
+                    documentMenu(false)
+                  }}
+                >
+                  <BookOpen />
+                  <span>Keep original PDF colours</span>
+                  {!darkPaper && <Check />}
+                </button>
+              )}
               <button onClick={() => command('guide')}>
                 <BookOpen />
                 Interactive guide
@@ -800,144 +885,167 @@ function Desk({
           onClick={() => command('help')}
         />
         <Icon
+          label={'Notes (⇧' + mod + 'N)'}
+          icon={NotebookPen}
+          onClick={() => command('notes')}
+          className={show && nb.panel ? 'on' : ''}
+          aria-pressed={!!(show && nb.panel)}
+        />
+        <Icon
           label={show ? 'Hide side pane' : 'Show side pane'}
           icon={PanelRight}
           className={show ? 'on' : ''}
           onClick={() => command('rail')}
         />
       </header>
-      <div className="workarea">
-        <section className="document">
-          <Viewer
-            book={book}
-            ref={view}
-            version={version}
-            zoom={zoom}
-            setZoom={setZoom}
-            initial={setup.position}
-            active={active ?? (show && selected ? loc(selected) : undefined)}
-            highlight={marker}
-            highlights={highlights.get(book.id)}
-            onPos={(a) => {
-              latest.current = a
-              clearTimeout(moveTimer.current)
-              moveTimer.current = window.setTimeout(() => move(a), 85)
-            }}
-            follow={(jump, m) => {
-              if (jump.url) external(jump.url)
-              else if (jump.to) {
-                if (m) mainJump(jump.to)
-                else {
-                  pick(book, jump.to, jump.excerpt)
-                }
-              }
-            }}
-            hover={hover}
-            select={select}
-          />
-          {drawer && (
-            <Drawer
-              key={drawer}
-              mode={drawer}
+      <NoteContext.Provider value={{ marks: nb.marks, edit: nb.edit }}>
+        <div className="workarea">
+          <section className="document">
+            <Viewer
               book={book}
+              ref={view}
               version={version}
-              onClose={() => draw(undefined)}
-              onJump={(t) => mainJump(t, drawer === 'outline' || !marker)}
-              openSide={(t) => {
-                draw(undefined)
-                pick(book, t)
+              zoom={zoom}
+              setZoom={setZoom}
+              initial={setup.position}
+              active={active ?? (show && selected ? loc(selected) : undefined)}
+              highlight={marker}
+              highlights={highlights.get(book.id)}
+              onPos={(a) => {
+                latest.current = a
+                clearTimeout(moveTimer.current)
+                moveTimer.current = window.setTimeout(() => move(a), 85)
               }}
+              follow={(jump, m) => {
+                if (jump.url) external(jump.url)
+                else if (jump.to) {
+                  if (m) mainJump(jump.to)
+                  else {
+                    pick(book, jump.to, jump.excerpt)
+                  }
+                }
+              }}
+              hover={hover}
+              select={select}
             />
-          )}
-          {!!trail.length && (
-            <button className="return" onClick={jumpBack}>
-              <ArrowLeft size={15} />
-              Return to p. {trail.at(-1)!.page + 1}
-            </button>
-          )}
-          <div className="statusbar">
-            <span className="statusmark" />
-            <span>
-              {where?.detail && where.label.startsWith('Section ')
-                ? where.detail
-                : where?.label || book.name}
-            </span>
-            <span>
-              {book.ready
-                ? book.sheets.some((p) => p.rows.length)
-                  ? ''
-                  : 'No searchable text'
-                : 'Indexing…'}
-            </span>
-            <span className="progresscount">
-              {pos.page + 1} / {book.sheets.length}
-            </span>
-            <div className="progressbar">
-              <i style={{ width: ((pos.page + 1) / book.sheets.length) * 100 + '%' }} />
+            {drawer && (
+              <Drawer
+                key={drawer}
+                mode={drawer}
+                book={book}
+                version={version}
+                onClose={() => draw(undefined)}
+                onJump={(t) => mainJump(t, drawer === 'outline' || !marker)}
+                openSide={(t) => {
+                  draw(undefined)
+                  pick(book, t)
+                }}
+              />
+            )}
+            {!!trail.length && (
+              <button className="return" onClick={jumpBack}>
+                <ArrowLeft size={15} />
+                Return to p. {trail.at(-1)!.page + 1}
+              </button>
+            )}
+            <div className="statusbar">
+              <span className="statusmark" />
+              <span>
+                {where?.detail && where.label.startsWith('Section ')
+                  ? where.detail
+                  : where?.label || book.name}
+              </span>
+              <span>
+                {book.ready
+                  ? book.sheets.some((p) => p.rows.length)
+                    ? ''
+                    : 'No searchable text'
+                  : 'Indexing…'}
+              </span>
+              <span className="progresscount">
+                {pos.page + 1} / {book.sheets.length}
+              </span>
+              <div className="progressbar">
+                <i style={{ width: ((pos.page + 1) / book.sheets.length) * 100 + '%' }} />
+              </div>
             </div>
-          </div>
-        </section>
-        {show && (
-          <div
-            className="resize"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize side pane"
-            tabIndex={0}
-            title="Drag to resize · Double-click to reset"
-            onDoubleClick={() => {
-              resize(0.355)
-              save('ratio', 0.355)
-            }}
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId)
-              drag(true)
-              hover()
-            }}
-            onPointerMove={(e) => {
-              if (sizing)
-                resize(
-                  clamp(
-                    (window.innerWidth - e.clientX) / window.innerWidth,
-                    340 / window.innerWidth,
-                    1 - 460 / window.innerWidth,
-                  ),
-                )
-            }}
-            onPointerUp={() => {
-              drag(false)
-              save('ratio', ratio)
-            }}
-            onLostPointerCapture={() => drag(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-                resize(
-                  clamp((shown + (e.key === 'ArrowLeft' ? 30 : -30)) / window.innerWidth, 0.24, 0.65),
-                )
-            }}
-          >
-            <div />
-          </div>
-        )}
-        <aside className="rail" aria-label="Alongside" hidden={!show}>
+          </section>
           {show && (
-            <div className="railcontent" ref={stack.rail}>
-              {cards.map(card)}
+            <div
+              className="resize"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize side pane"
+              tabIndex={0}
+              title="Drag to resize · Double-click to reset"
+              onDoubleClick={() => {
+                resize(0.355)
+                save('ratio', 0.355)
+              }}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId)
+                drag(true)
+                hover()
+              }}
+              onPointerMove={(e) => {
+                if (sizing)
+                  resize(
+                    clamp(
+                      (window.innerWidth - e.clientX) / window.innerWidth,
+                      340 / window.innerWidth,
+                      1 - 460 / window.innerWidth,
+                    ),
+                  )
+              }}
+              onPointerUp={() => {
+                drag(false)
+                save('ratio', ratio)
+              }}
+              onLostPointerCapture={() => drag(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+                  resize(
+                    clamp((shown + (e.key === 'ArrowLeft' ? 30 : -30)) / window.innerWidth, 0.24, 0.65),
+                  )
+              }}
+            >
+              <div />
             </div>
           )}
-          {native && !connected && <ConnectButton state={account} show={() => showAccount('ask')} />}
-          {native && connected && (
-            <AskComposer
+          <aside className="rail" aria-label="Alongside" data-writing={!!nb.panel} hidden={!show}>
+            {show && (
+              <div
+                className="railcontent"
+                ref={stack.rail}
+                hidden={!!nb.panel && (nb.panel.mode === 'list' || nb.expanded || !cards.length)}
+              >
+                {cards.map(card)}
+              </div>
+            )}
+            <Notebook
+              notebook={nb}
               book={book}
-              area={questionField}
-              hasConversation={cards.some((c) => c.study?.status === 'complete' && !c.study.explain)}
-              context={questionContext}
-              clear={() => setQuestionContext(undefined)}
-              submit={(paper, input) => stack.research(paper, input)}
+              blank={() => annotate()}
+              reveal={reveal}
+              tell={tell}
+              shared={cards.length > 0}
             />
-          )}
-        </aside>
-      </div>
+            {native && !nb.panel && !connected && (
+              <ConnectButton state={account} show={() => showAccount('ask')} />
+            )}
+            {native && connected && (
+              <AskComposer
+                book={book}
+                area={questionField}
+                hasConversation={cards.some((c) => c.study?.status === 'complete' && !c.study.explain)}
+                context={questionContext}
+                clear={() => setQuestionContext(undefined)}
+                submit={(paper, input) => stack.research(paper, input)}
+              />
+            )}
+          </aside>
+        </div>
+      </NoteContext.Provider>
       {!native && (
         <input
           type="file"
@@ -960,6 +1068,7 @@ function Desk({
           books={books}
           auto={auto && connected}
           pick={pick}
+          note={(highlight) => annotate(selection, highlight)}
           add={() => pick(selection.book, selection.at, selection.quote)}
           ask={() => askAbout(selection)}
           close={() => {
@@ -969,6 +1078,7 @@ function Desk({
           pin={() => {
             if (explanation.study) {
               toggle(true)
+              nb.close()
               stack.pin(selection.book, explanation.study)
               select(undefined)
               window.getSelection()?.removeAllRanges()

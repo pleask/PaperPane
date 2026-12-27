@@ -1,0 +1,161 @@
+/* Keep the controls in the Mac appearance, even when a reader requests
+   the original PDF colours. The artwork itself is handled at render time. */
+:root {
+  color-scheme: light;
+  background: var(--paper);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #29232f;
+    --bg: #17141b;
+    --ink: #f0e9ee;
+    --dim: #c2b6c8;
+    --plum: #d9bde8;
+    --rule: #504553;
+    --wash: #382f40;
+    --hover: #efb993;
+    --focus: #ecc399;
+    --scroll: #89768e;
+    --light: #493f51;
+    --pale: #493850;
+    --writing-surface: #211c27;
+    --button-hover: #f6e1f611;
+    --button-active: #f6e1f61f;
+    --action: #634c71;
+    --shade: 0 10px 36px #0b090d66, 0 1px 4px #0b090d59;
+  }
+
+  .titlebutton > svg:first-child,
+  .splash > svg {
+    --plum: #65516e;
+    --paper: #f2f0e9;
+  }
+  input,
+  textarea,
+  .searchbox,
+  .ask-compose,
+  .connect-chat {
+    background: var(--writing-surface);
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--dim);
+  }
+  .drop {
+    background: #19131dbb;
+  }
+  .drop span {
+    background: #382f40ef;
+  }
+  .toast,
+  .return,
+  .selection:not(.with-panel),
+  .selection-toolbar,
+  .margin-marker {
+    background: var(--action);
+    color: white;
+  }
+  .selection.selection-popover {
+    outline: var(--edge);
+    box-shadow: var(--shade);
+  }
+  .primary,
+  .ask-send:not(:disabled) {
+    color: var(--paper);
+  }
+  .return:not(:disabled):hover,
+  .primary:not(:disabled):hover,
+  .ask-send:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--paper);
+  }
+  .kind.figure {
+    background: #53392e;
+    color: #ffc8a6;
+  }
+  .kind.appendix {
+    background: #433954;
+    color: #dfcbff;
+  }
+  .kind.citation {
+    background: #2c3a50;
+    color: #bae0ff;
+  }
+  .answer-gaps,
+  p.error,
+  .note-confirm button:last-child {
+    color: #ffb399;
+  }
+  .transcript .here,
+  .ask-selection {
+    background: #463829;
+  }
+  .ask-selection strong {
+    color: #f4d4a0;
+  }
+  .answer-view[data-turn='question']:not(.folded) .stack-toggle:hover .stack-caption {
+    background: #55415f;
+  }
+  dialog::backdrop {
+    background: #0a070c95;
+  }
+  .clip-dialog::backdrop {
+    background: #110e16ec;
+  }
+  .paperwrap,
+  .section-slice {
+    outline: 1px solid #c8abce24;
+    box-shadow: 0 1px 10px #0b080d38;
+  }
+  [data-dark-paper] {
+    --page: #241f29;
+  }
+  [data-dark-paper]
+    :is(
+      .paperwrap,
+      .page,
+      .passage-frame,
+      .passage-frame .section-view,
+      .peek canvas,
+      .footnote-peek .clip-bitmap,
+      .clip-view:not([data-clip='figure']) :is(.clip-bitmap, .clip-image, .clip-large)
+    ) {
+    background: var(--page);
+  }
+  [data-dark-paper] .footnote-peek .clip-bitmap {
+    box-shadow: 0 0 0 3px var(--page);
+  }
+  [data-dark-paper] .textLayer ::selection {
+    background: #bd9de557;
+  }
+  [data-dark-paper] .pdf-link:not(.inferred) {
+    background: #d9bde815;
+    box-shadow: inset 0 -1px #d9bde870;
+  }
+  [data-dark-paper] .pdf-link.inferred {
+    border-color: #f0bd91a0;
+  }
+  [data-dark-paper] .pdf-link.origin {
+    background: #f4ae5338;
+    box-shadow: inset 0 -1px #ffbd81;
+  }
+  [data-dark-paper] .pdf-link:hover:not(:disabled),
+  [data-dark-paper] .object-target.hovered {
+    outline: 1px solid #dbbbef9a;
+    background: #be9cd839;
+  }
+  [data-dark-paper] :is(.saved-highlight, .note-ink, .mark) {
+    mix-blend-mode: screen;
+    opacity: 0.68;
+  }
+  [data-dark-paper] .margin-band {
+    background: #dab7ef19;
+    border-color: #dab7ef77;
+  }
+  [data-dark-paper] .margin-select.dragging .margin-band {
+    background: #dab7ef30;
+    border-color: var(--plum);
+  }
+}

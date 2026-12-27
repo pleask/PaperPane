@@ -32,6 +32,11 @@
 .with-panel .selection-toolbar {
   justify-content: space-between;
 }
+.selection .selection-toolbar button {
+  height: 32px;
+  padding: 0 8px;
+  gap: 5px;
+}
 .selection-toolbar button:focus-visible {
   outline-offset: 0;
   outline-color: #e4c7a5;

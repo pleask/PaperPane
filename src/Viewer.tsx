@@ -12,6 +12,8 @@ import {
 } from 'react'
 import { TextLayer, type RenderTask } from 'pdfjs-dist'
 import { clamp, loc, type Jump, type Pos, type Place, type Rect } from './core.ts'
+import { displayPaper, useDarkPaper } from './appearance.ts'
+import { NoteLayer, usePageNotes } from './NoteLayer.tsx'
 import { FootnotePreview } from './ClipView.tsx'
 import { clipBounds, clipLabel } from './clips.ts'
 import { directPaper } from './references.ts'
@@ -73,6 +75,8 @@ export const Page = memo(function Page({
   const el = useRef<HTMLDivElement>(null),
     [error, setError] = useState(false)
   const sheet = book.sheets[n]
+  const dark = useDarkPaper()
+  const notes = usePageNotes(book.id, n, clip)
   const [done, setDone] = useState(false)
   const statusPosition = clip
     ? { left: (clip.x + clip.w / 2) * 100 + '%', top: (clip.y + clip.h / 2) * 100 + '%' }
@@ -102,13 +106,20 @@ export const Page = memo(function Page({
     }
   }, [book, n, visible, done, version])
   function underMouse(e: Mouse<HTMLDivElement>) {
-    if ((!objects.length && !saved?.length) || (e.target as HTMLElement).closest('button.pdf-link'))
+    if (
+      (!objects.length && !saved?.length && !notes.points?.length) ||
+      (e.target as HTMLElement).closest('button.pdf-link')
+    )
       return
     const box = e.currentTarget.getBoundingClientRect()
     const x = (e.clientX - box.left) / box.width,
       y = (e.clientY - box.top) / box.height
     const hit = ({ rect: r }: Jump) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
-    return saved?.find(hit) || objects.find((item) => inView(item) && hit(item))
+    return (
+      notes.points?.find((item) => item.ink && hit(item)) ||
+      saved?.find(hit) ||
+      objects.find((item) => inView(item) && hit(item))
+    )
   }
   useEffect(() => {
     const host = el.current
@@ -142,9 +153,12 @@ export const Page = memo(function Page({
       task = page.render({
         canvas,
         viewport: v,
+        // Embedded image coordinates are reusable only from a full page.
+        recordImages: dark && !clip,
         transform: [sx, 0, 0, sy, -sx * cut.x * v.width, -sy * cut.y * v.height],
       })
       await task.promise
+      if (dark && alive) await displayPaper(canvas, book, n, cut, () => alive)
       if (!alive) return
       host.replaceChildren(canvas, text)
       setDone(true)
@@ -177,7 +191,7 @@ export const Page = memo(function Page({
       task?.cancel()
       layer?.cancel()
     }
-  }, [book, n, width, height, visible, clip])
+  }, [book, n, width, height, visible, clip, dark, dark && sheet.indexed])
   useEffect(() => {
     if (!visible) {
       el.current?.replaceChildren()
@@ -201,7 +215,7 @@ export const Page = memo(function Page({
       data-index={version}
       style={{ width, height }}
       onMouseMove={(e) => {
-        if (!e.buttons && (objects.length || saved?.length || over)) {
+        if (!e.buttons && (objects.length || saved?.length || notes.points?.length || over)) {
           const hit = underMouse(e)
           if (hit !== over) setOver(hit)
         }
@@ -212,7 +226,9 @@ export const Page = memo(function Page({
       onClick={(e) => {
         if (e.detail > 1 || window.getSelection()?.toString().trim()) return
         const item = underMouse(e)
-        if (item) events.current.follow(item, e.metaKey || e.ctrlKey, e.shiftKey)
+        const annotated = notes.points?.find((p) => p === item)
+        if (annotated) notes.edit(annotated.note)
+        else if (item) events.current.follow(item, e.metaKey || e.ctrlKey, e.shiftKey)
       }}
     >
       {visible && (
@@ -271,6 +287,15 @@ export const Page = memo(function Page({
               onClick={(e) => follow(e, item)}
             />
           ))}
+          {!!notes.points?.length && (
+            <NoteLayer
+              points={notes.points}
+              edit={notes.edit}
+              height={height}
+              clipped={!!clip}
+              trimmed={!!(events.current as ViewerProps).side && !(events.current as ViewerProps).full}
+            />
+          )}
           {saved?.map(({ rect }, i) => (
             <div key={'saved-' + i} className="saved-highlight" style={cssBox(rect)} />
           ))}
@@ -522,6 +547,7 @@ export function Peek({ data }: { data: Hover }) {
 function PagePeek({ data }: { data: Hover }) {
   const { to, book, bounds } = data
   const el = useRef<HTMLCanvasElement>(null)
+  const dark = useDarkPaper()
   const w = Math.min(440, window.innerWidth - 36),
     h = 248
   const entry = to.kind === 'citation' && to.detail
@@ -540,6 +566,7 @@ function PagePeek({ data }: { data: Hover }) {
       const scale = ((w - 26) * ratio) / (sheet.width * 0.84)
       const v = p.getViewport({ scale })
       const canvas = el.current
+      delete canvas.dataset.dark
       canvas.width = (w - 26) * ratio
       canvas.height = (h - 60) * ratio
       task = p.render({
@@ -555,13 +582,26 @@ function PagePeek({ data }: { data: Hover }) {
         ],
       })
       await task.promise
+      if (dark && !stopped)
+        await displayPaper(
+          canvas,
+          book,
+          to.page,
+          {
+            x: 0.08,
+            y: clamp(y, 0, Math.max(0, 1 - canvas.height / v.height)),
+            w: 0.84,
+            h: canvas.height / v.height,
+          },
+          () => !stopped,
+        )
     }
     void render().catch(() => {})
     return () => {
       stopped = true
       task?.cancel()
     }
-  }, [book, to, w, entry])
+  }, [book, to, w, entry, dark])
   if (entry)
     return (
       <aside

@@ -1,6 +1,15 @@
 import type { Paper } from './paper.ts'
 import type { Place, Rect } from './core.ts'
-import { clipGeometry, printedLabel, repeatedHeader, continuedTable, type Ink } from './clipGeometry.ts'
+import { pictures } from './paperColours.ts'
+import {
+  clipGeometry,
+  figureAnchors,
+  figureArt,
+  printedLabel,
+  repeatedHeader,
+  continuedTable,
+  type Ink,
+} from './clipGeometry.ts'
 
 // A page can contain several targets, and the same target can be open in multiple panes.
 // Share in-flight renders and retain only a few one-byte-per-pixel masks per document.
@@ -45,7 +54,7 @@ async function renderInk(book: Paper, page: number): Promise<Ink> {
   const width = (canvas.width = Math.ceil(viewport.width))
   const height = (canvas.height = Math.ceil(viewport.height))
   try {
-    await pdfPage.render({ canvas, viewport }).promise
+    await pdfPage.render({ canvas, viewport, recordImages: true }).promise
     const data = canvas.getContext('2d')!.getImageData(0, 0, width, height).data
     return inkMask(data, width, height)
   } finally {
@@ -97,4 +106,33 @@ export async function clipContinuations(
     previous = rect
   }
   return parts
+}
+
+// Reuse the PDF renderer’s image bounds. Only a cropped view opening
+// first, or a page with a possible vector figure, needs an analysis pass.
+const protectedAreas = new WeakMap<Paper, Map<number, Promise<Rect[]>>>()
+async function findArt(book: Paper, n: number): Promise<Rect[]> {
+  const pdf = await book.pdf.getPage(n + 1)
+  const rows = book.sheets[n]?.rows ?? []
+  const anchors = figureAnchors(rows, n)
+  const ink = anchors.length || !pdf.imageCoordinates ? await pageMask(book, n) : undefined
+  if (book.stopped) return []
+  const boxes = pictures(pdf.imageCoordinates)
+  for (const anchor of anchors) {
+    const area = figureArt(rows, anchor, ink)
+    if (area) boxes.push(area)
+  }
+  return boxes
+}
+export function artwork(book: Paper, n: number) {
+  if (!book.sheets[n]?.indexed) return findArt(book, n)
+  let cache = protectedAreas.get(book)
+  if (!cache) protectedAreas.set(book, (cache = new Map()))
+  let areas = cache.get(n)
+  if (!areas) {
+    areas = findArt(book, n)
+    cache.set(n, areas)
+    areas.catch(() => cache.delete(n))
+  }
+  return areas
 }

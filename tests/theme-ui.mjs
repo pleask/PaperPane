@@ -5,7 +5,9 @@ import { writeFile } from 'node:fs/promises'
 // Only the synthetic PDF served by tests/browser. All native features are
 // mocked, Codex is never invoked, and non-local requests fail the audit.
 const { page, browser, go, errors, externalRequests, snap } = await launch(1390, 940)
-const suffix = 'guide'
+const night = process.argv.includes('--dark')
+const suffix = night ? 'night' : 'guide'
+await page.emulateMedia({ colorScheme: night ? 'dark' : 'light' })
 const main = page.locator('.mainview')
 const prefix = 'theme-' + suffix + '-'
 const checks = []
@@ -122,26 +124,29 @@ async function pdfPalette() {
   const sample = async (p, inputs) => {
     const canvas = main.locator('.page[data-page="' + p + '"][data-ready=true] canvas').first()
     await canvas.waitFor()
-    return canvas.evaluate((el, inputs) => {
-      const ctx = el.getContext('2d', { willReadFrequently: true })
-      return inputs.map(([x, y, w = 2, h = 2]) => {
-        const colors = new Map()
-        const rgba = ctx.getImageData(
-          Math.floor((x * el.width) / 612),
-          Math.floor(((792 - y - h) * el.height) / 792),
-          Math.round((w * el.width) / 612),
-          Math.round((h * el.height) / 792),
-        ).data
-        for (let i = 0; i < rgba.length; i += 4) {
-          const s = [rgba[i], rgba[i + 1], rgba[i + 2]].join()
-          colors.set(s, (colors.get(s) || 0) + 1)
-        }
-        return [...colors]
-          .filter((e) => e[1] > 1)
-          .map(([k]) => k.split(',').map(Number))
-          .sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2])[0]
-      })
-    }, inputs)
+    return canvas.evaluate(
+      (el, { inputs, night }) => {
+        const ctx = el.getContext('2d', { willReadFrequently: true })
+        return inputs.map(([x, y, w = 2, h = 2]) => {
+          const colors = new Map()
+          const rgba = ctx.getImageData(
+            Math.floor((x * el.width) / 612),
+            Math.floor(((792 - y - h) * el.height) / 792),
+            Math.round((w * el.width) / 612),
+            Math.round((h * el.height) / 792),
+          ).data
+          for (let i = 0; i < rgba.length; i += 4) {
+            const s = [rgba[i], rgba[i + 1], rgba[i + 2]].join()
+            colors.set(s, (colors.get(s) || 0) + 1)
+          }
+          return [...colors]
+            .filter((e) => e[1] > 1)
+            .map(([k]) => k.split(',').map(Number))
+            .sort((a, b) => (night ? -1 : 1) * (a[0] + a[1] + a[2] - b[0] - b[1] - b[2]))[0]
+        })
+      },
+      { inputs, night },
+    )
   }
   const [paper, paperInk, muted, banner, link] = await sample(1, [
     [34, 540],
@@ -161,7 +166,7 @@ async function pdfPalette() {
     [218, 488],
   ])
   check('pdf', 'text', 'old method %', [255, 255, 255], oldBar, 4.5)
-  check('pdf', 'text', 'new method %', paper, newBar, 4.5)
+  check('pdf', 'text', 'new method %', [255, 255, 255], newBar, 4.5)
   await main.evaluate((el) => (el.scrollTop = 0))
   await main.locator('.page[data-page="1"][data-ready=true]').waitFor()
 }
@@ -234,6 +239,20 @@ try {
   await page.keyboard.press('F8')
   await page.locator('.selection-toolbar button').first().focus()
   await audit('selection-focus')
+  assert.equal(
+    await page
+      .locator('.selection-toolbar button')
+      .evaluateAll((rows) => new Set(rows.map((el) => Math.round(el.getBoundingClientRect().y))).size),
+    1,
+    'All selection actions fit on one row',
+  )
+  await page.locator('.selection-toolbar').getByText('Note', { exact: true }).click()
+  const editor = page.locator('.note-entry')
+  await editor.fill('Compare the baselines. #accuracy\n- [ ] Check sample size')
+  await page.getByText('Saved on this Mac').waitFor()
+  await audit('editor')
+  await page.locator('.note-back').click()
+  await audit('notebook')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Control+f')
   await page.getByLabel('Find in paper', { exact: true }).fill('method')

@@ -199,11 +199,19 @@ export function Help({ close }: { close: () => void }) {
           </p>
         </>
       )}
+      <p>
+        Select a passage to highlight it or write a note. Use the notebook icon to search your notes,
+        follow a page number back to its source or export a copy. When your Mac goes dark, the document
+        menu lets you keep the original PDF colours.
+      </p>
       <div className="keylist">
         {[
           [mod + 'O', 'Open a PDF'],
           ['⇧' + mod + 'O', 'Open a second PDF alongside'],
           [mod + 'F', 'Find text'],
+          [mod + 'N', 'Note on selection or current page'],
+          ['⇧' + mod + 'N', 'Show notes'],
+          ['⇧' + mod + 'H', 'Highlight in Notes'],
           ...(native ? [[mod + 'K', 'Ask about this paper']] : []),
           [mod + 'G', 'Go to a page'],
           ['⇧' + mod + 'L', 'Show contents, figures and tables'],

@@ -30,7 +30,7 @@ npm run test:theme
 npm run test:native
 ```
 
-The UI tests intercept network requests and use test data. The native suite runs in a hidden Electron window with temporary reading state. Screenshots and local build files belong under `work/`. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
+The UI tests intercept network requests and use test data. The theme suite checks contrast in light and dark appearances. The reader tests also compare figure colours before and after a live theme change. The native suite runs in a hidden Electron window with temporary reading state. Screenshots and local build files belong under `work/`. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
 
 Two optional tests use a developer’s ChatGPT plan. `npm run test:terra` searches for a public paper. `npm run test:definitions` times explanations for highlights in the guide after a build.
 
@@ -52,4 +52,4 @@ The disk image and SHA-256 checksum are in `release/<version>/`. The build uses 
 
 ## Before sharing a build
 
-Keep the source checkout free of personal PDFs, local data and credentials. The only files intended as downloadable release assets are the disk image and its checksum. Never include the Application Support directory, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.
+Keep the source checkout free of personal PDFs, local data and credentials. Upload the disk image and its checksum. The README also links to a captioned demo hosted on the 0.5.1 release. Never include the Application Support directory, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.

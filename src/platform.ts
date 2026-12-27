@@ -17,6 +17,8 @@ interface Bridge {
   }
   mac: boolean
   initial: () => Promise<string | null>
+  exportNotes?: (title: string, markdown: string) => Promise<boolean>
+  exportAnnotations?: (title: string, data: Uint8Array) => Promise<boolean>
   open: () => Promise<Source | null>
   publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
   onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void

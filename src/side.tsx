@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileInput,
   Maximize,
+  NotebookPen,
   Minimize,
   Type,
   X,
@@ -32,6 +33,7 @@ export function CardView({
   record,
   pick,
   promote,
+  annotate,
   hover,
   setActive,
   close,
@@ -49,6 +51,7 @@ export function CardView({
   record: (c: Card) => void
   pick: Pick
   promote: () => void
+  annotate: (page: number) => void
   hover: (t?: Hover) => void
   setActive: (id?: string) => void
   close: () => void
@@ -137,6 +140,18 @@ export function CardView({
             <span>p. {n + 1}</span>
             <ArrowUpRight size={13} />
           </button>
+        )}
+        {!lookup && (
+          <Icon
+            className="stack-annotate"
+            label={'Add note to ' + name}
+            icon={NotebookPen}
+            size={14}
+            onClick={() => {
+              capturePosition()
+              annotate(n)
+            }}
+          />
         )}
         <Icon className="stack-remove" label={'Remove ' + name} icon={X} size={15} onClick={close} />
       </div>
