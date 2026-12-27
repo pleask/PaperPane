@@ -86,8 +86,8 @@ export function Zoom({
   )
 }
 export function Pages({ book, page, go }: { book: Paper; page: number; go: (n: number) => void }) {
-  const [v, set] = useState(String(page + 1))
-  useEffect(() => set(String(page + 1)), [page])
+  const [draft, setDraft] = useState<string>()
+  const v = draft ?? String(page + 1)
   return (
     <div className="pages">
       <Icon
@@ -102,7 +102,7 @@ export function Pages({ book, page, go }: { book: Paper; page: number; go: (n: n
         aria-label="Go to page"
         value={v}
         onFocus={(e) => e.target.select()}
-        onChange={(e) => set(e.target.value)}
+        onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             const n = parseInt(v, 10)
@@ -111,7 +111,7 @@ export function Pages({ book, page, go }: { book: Paper; page: number; go: (n: n
           }
           if (e.key === 'Escape') e.currentTarget.blur()
         }}
-        onBlur={() => set(String(page + 1))}
+        onBlur={() => setDraft(undefined)}
       />
       <span>/</span>
       <span>{book.sheets.length}</span>

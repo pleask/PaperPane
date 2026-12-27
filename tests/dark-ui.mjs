@@ -82,6 +82,38 @@ try {
   assert.equal(await canvasURL(), saved, 'The enlarged figure did not change')
   assert.equal(await main.evaluate((el) => el.scrollTop), pos)
   await snap('dark-chart')
+  // A page starts below a fixed margin. Hiding the sidebar makes the
+  // PDF wider and mustn't move a new note onto the preceding page.
+  const input = page.locator('#page-input')
+  const width = await sheet(2).evaluate((el) => el.width)
+  await page.getByRole('button', { name: 'Hide side pane' }).click()
+  await page.waitForFunction(
+    (w) => document.querySelector('.mainview [data-page="2"] canvas[data-dark]')?.width > w,
+    width,
+  )
+  assert.equal(await input.inputValue(), '2')
+  await page.keyboard.press('Control+n')
+  assert.equal(await page.locator('.note-editor .note-source').innerText(), 'p. 2')
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.waitForFunction(
+    (w) => document.querySelector('.mainview [data-page="2"] canvas[data-dark]')?.width === w,
+    width,
+  )
+  assert.ok(Math.abs((await main.evaluate((el) => el.scrollTop)) - pos) <= 1)
+  // Even if a new page scrolls into view, retain the in-progress jump.
+  await input.fill('4')
+  await main.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await main.locator('[data-page="1"] canvas[data-dark]').waitFor()
+  await page.waitForFunction(() =>
+    document.querySelector('.progresscount')?.textContent?.trim().startsWith('1 /'),
+  )
+  assert.equal(await input.inputValue(), '4')
+  await input.press('Escape')
+  assert.equal(await input.inputValue(), '1')
+  await nav(2)
+  await dark(2, true)
   await toggle(false)
   await dark(2, false)
   assert.equal(await field(), 'dark')

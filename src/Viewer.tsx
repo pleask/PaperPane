@@ -333,6 +333,7 @@ export function Viewer(props: ViewerProps) {
     [range, setRange] = useState([0, 1])
   const pad = side ? 10 : 24,
     gap = side ? 12 : 20
+  const pageMargin = Math.max(pad, gap)
   const crop = side && !props.full ? 0.066 : 0
   const layout = useMemo(() => {
     const fit = side ? Math.max(80, size.w - 2 * pad) / (1 - 2 * crop) : Math.max(100, size.w - 2 * pad)
@@ -376,7 +377,7 @@ export function Viewer(props: ViewerProps) {
     const s = scroll.current
     if (!s || !size.w) return at.current
     let n = 0
-    while (n < pages.length - 1 && pages[n + 1].top <= s.scrollTop + Math.max(gap, pad) + 1) n++
+    while (n < pages.length - 1 && pages[n + 1].top <= s.scrollTop + pageMargin + 1) n++
     const page = pages[n],
       y = (s.scrollTop - page.top) / page.height
     return { page: n, y, span: size.h / page.height, x: s.scrollLeft / width }
@@ -392,14 +393,17 @@ export function Viewer(props: ViewerProps) {
     setRange((prev) => (prev[0] === start && prev[1] === end ? prev : [start, end]))
     events.current.onPos(at.current)
   }
-  function jump(pos: Pos) {
+  function jump(pos: Pos, previousHeight?: number) {
     const s = scroll.current
     if (!s || !size.w) return
     const index = clamp(pos.page, 0, pages.length - 1),
       p = pages[index]
-    // A page jump includes its top margin. A measured anchor (x supplied)
-    // can sit exactly on the page edge and must round-trip without adding it.
-    s.scrollTop = pos.y === 0 && pos.x == null ? p.top - pad : p.top + pos.y * p.height
+    // Negative offsets measure the gap above the page. Keep that gap in
+    // screen pixels when the sidebar or window changes width. Scaling it
+    // with the PDF can put the reading position on the preceding page.
+    const offset = pos.y * (pos.y < 0 ? (previousHeight ?? p.height) : p.height)
+    const start = pos.y === 0 && pos.x == null ? -pad : Math.max(-pageMargin, offset)
+    s.scrollTop = p.top + start
     s.scrollLeft = pos.x == null ? (s.scrollWidth - s.clientWidth) / 2 : pos.x * width
     update()
   }
@@ -431,6 +435,7 @@ export function Viewer(props: ViewerProps) {
             y: Math.max(0, pos.y + pos.span * 0.35 * (1 - prevZoom.current / zoom)),
           }
         : pos,
+      prev?.pages[pos.page]?.height,
     )
     prevZoom.current = zoom
   }, [layout, size.h])
