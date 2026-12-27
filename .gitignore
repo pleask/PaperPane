@@ -9,6 +9,9 @@ test-results/
 playwright-report/
 *.app/
 *.dmg
+*.mp4
+*.mov
+*.webm
 *.pkg
 *.log
 *.local

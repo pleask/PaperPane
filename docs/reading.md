@@ -15,6 +15,7 @@ If the paper uses a term without explaining it, PaperPane checks relevant refere
 - Select text in either pane. **Add to sidebar** saves just the words. **Pin explanation** keeps the explanation and its sources.
 - Drag along either page margin to keep a full-width strip, including diagrams and equations. The strip can span pages.
 - Click a figure, table or equation directly or follow its link. Click the cropped image to enlarge it.
+- Hover over a linked footnote number to read the printed note. Click to keep the same crop in the sidebar. When the text or marker can’t be located, follow the link to the original page.
 - Sections and appendices stop at the next heading of the same or higher level. Drag a section's scrollbar to read within it. The mouse wheel scrolls the sidebar. Use **T** for reflowed text and **View in PDF** for the original layout.
 
 Clicking a reference or saved highlight again expands it at the top of the sidebar without duplicating it. Click an item's name to collapse or expand it, or **×** to remove it. Its page number opens the source in the main pane. Drag the divider to resize the sidebar.
@@ -38,6 +39,8 @@ A quotation opens at the relevant lines in the original PDF, with a little surro
 Hover over **Vaswani et al. (2017)** in the guide to see the bibliography entry. Clicking it opens the cited PDF. PaperPane first checks for an attachment or a matching PDF you’ve opened before. It never searches unrelated folders on your computer.
 
 When you follow a reference or ask PaperPane to follow citations, it can request a PDF from a supported publisher or look up a DOI on OpenAlex. Many papers give only authors, a title and an abbreviated venue, such as “In NeurIPS”. PaperPane can look up the title on OpenAlex and, if needed, arXiv. It also tries the title if the publisher’s DOI leads to a record with no available PDF. These searches work while signed out. It compares author names and publication dates locally to distinguish papers that share a title and checks the heading of the downloaded PDF before displaying a search result.
+
+While a citation opens, the sidebar names the service being checked, shows download progress and tells you when Terra is searching academic sites or reviewing results. Each search has its own **Cancel** button.
 
 The public indexes limit the number of searches. If OpenAlex asks PaperPane to pause, PaperPane can still search arXiv, open direct links and use PDFs that you have already saved. If the search fails while you’re signed out, the sidebar shows when to retry.
 
