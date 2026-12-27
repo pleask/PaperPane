@@ -27,11 +27,15 @@ try {
   await page.keyboard.press('Control+Shift+o')
   await open(cited)
   const side = page.locator('.sideview').first()
-  const el = side.locator('.textLayer span').filter({ hasText: '90%' }).first()
-  await el.scrollIntoViewIfNeeded()
+  // The first dark render may replace the text layer when the figure
+  // boundaries are ready. Select the passage on the indexed page.
+  const el = side
+    .locator('[data-page="1"][data-index="2"] .textLayer span')
+    .filter({ hasText: '90%' })
+    .first()
   const position = await main.evaluate((el) => el.scrollTop)
-  await el.evaluate(async (el) => {
-    await new Promise(requestAnimationFrame)
+  await el.evaluate((el) => {
+    el.scrollIntoView({ block: 'nearest' })
     const i = el.textContent.indexOf('90%')
     const r = document.createRange()
     r.setStart(el.firstChild, i)
