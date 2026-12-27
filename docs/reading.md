@@ -39,7 +39,7 @@ Hover over **Vaswani et al. (2017)** in the guide to see the bibliography entry.
 
 When you follow a reference or ask PaperPane to follow citations, it can request a PDF from a supported publisher or look up a DOI on OpenAlex. Many papers give only authors, a title and an abbreviated venue, such as “In NeurIPS”. PaperPane can look up the title on OpenAlex and, if needed, arXiv. It also tries the title if the publisher’s DOI leads to a record with no available PDF. These searches work while signed out. It compares author names and publication dates locally to distinguish papers that share a title and checks the heading of the downloaded PDF before displaying a search result.
 
-If you’re signed in and the lookup fails, Terra can search for an open copy using the published title. Supported sources include arXiv, OpenReview, ACL Anthology, NeurIPS, PMLR, JMLR, CVF and selected university collections. If you already have a copy, choose **Choose a PDF**. A **Publisher** link appears when the citation or a matching record supplies one.
+If you’re signed in and the lookup fails, Terra can search for an open copy using the published title. Supported sources include arXiv, OpenReview, ACL Anthology, NeurIPS, PMLR, JMLR, CVF and selected university collections. Downloads can take up to five minutes. PaperPane stops a download after 30 seconds without progress or if it exceeds 64 MB. If you already have a copy, choose **Choose a PDF**. A **Publisher** link appears when the citation or a matching record supplies one.
 
 ## Model use and limits
 

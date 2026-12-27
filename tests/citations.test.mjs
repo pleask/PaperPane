@@ -23,7 +23,7 @@ const arxiv = 'https://arxiv.org/pdf/2410.12345v2'
 const doi = '10.1234/Data-12'
 const title = 'Mapping the seasonal changes in coastal habitats'
 
-test('publisher links reduce to stable HTTPS PDF URLs on the seven supported sites', () => {
+test('publisher links reduce to stable HTTPS PDF URLs on supported sites', () => {
   for (const [input, site, id, url] of [
     ['http://export.arxiv.org/abs/2410.12345v2?ref=a#b', 'arXiv', '2410.12345v2', arxiv],
     [
@@ -835,4 +835,34 @@ test('Oxford archive downloads require a canonical file identifier on the archiv
     url.replace('uuid:', 'user:'),
   ])
     assert.equal(publication(invalid), undefined)
+})
+
+test('a large PDF keeps downloading while bytes arrive over a slow connection', async (t) => {
+  const dir = await cacheFor(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  function* slow() {
+    for (const chunk of ['%PDF-1.7', '\nsynthetic test fixture\n', '%%EOF']) {
+      t.mock.timers.tick(20000)
+      yield Buffer.from(chunk)
+    }
+  }
+  const fake = transport({ ok: true, body: slow() })
+  const file = await fetchSource(review, dir, fake.request)
+  assert.equal(await readFile(file, 'utf8'), pdf)
+  t.mock.timers.tick(31000)
+  assert.equal(fake.calls[0].options.signal.aborted, false)
+})
+
+test('an idle PDF request times out without saving an incomplete file', async (t) => {
+  const dir = await cacheFor(t)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  function* stalled() {
+    yield Buffer.from('%PDF-1.7')
+    t.mock.timers.tick(31000)
+    yield Buffer.from('%%EOF')
+  }
+  const fake = transport({ ok: true, body: stalled() })
+  await assert.rejects(fetchSource(review, dir, fake.request), /timed out/)
+  assert.equal(fake.calls[0].options.signal.aborted, true)
+  assert.deepEqual(await readdir(dir), [])
 })

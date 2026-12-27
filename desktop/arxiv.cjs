@@ -41,30 +41,7 @@ async function download({ url, site }, target, cache, request) {
     last = start
     if (start > Date.now()) await new Promise((resolve) => setTimeout(resolve, start - Date.now()))
   }
-  let response
-  try {
-    response = await request(url, {
-      redirect: 'error',
-      credentials: 'omit',
-      signal: AbortSignal.timeout(30000),
-      headers: {
-        Accept: 'application/pdf, application/octet-stream',
-        'User-Agent': `PaperPane/${version} (user-initiated PDF request)`,
-      },
-    })
-  } catch {
-    throw Error('Could not reach ' + site + '.')
-  }
-  if (!response.ok || !response.body)
-    throw Error(site + ' did not provide a PDF (HTTP ' + response.status + ').')
-  const pieces = []
-  let length = 0
-  for await (const piece of response.body) {
-    length += piece.length
-    if (length > max) throw Error('This download exceeds 64 MB.')
-    pieces.push(piece)
-  }
-  const data = Buffer.concat(pieces)
+  const data = await readPDF(url, site, request)
   if (!data.subarray(0, 16).includes('%PDF-') || !data.subarray(-4096).includes('%%EOF'))
     throw Error(site + ' did not return a complete PDF.')
   await fs.mkdir(cache, { recursive: true, mode: 0o700 })
@@ -76,6 +53,55 @@ async function download({ url, site }, target, cache, request) {
     await fs.rm(temp, { force: true })
   }
   return target
+}
+// Large papers can take longer than 30 seconds on a slow connection.
+// Stop stalled requests, but let an active transfer keep making progress.
+async function readPDF(url, site, request) {
+  const idle = new AbortController()
+  const deadline = AbortSignal.timeout(5 * 60 * 1000)
+  const signal = AbortSignal.any([idle.signal, deadline])
+  let timer
+  function progress() {
+    clearTimeout(timer)
+    timer = setTimeout(() => idle.abort(), 30000)
+  }
+  progress()
+  try {
+    let response
+    try {
+      response = await request(url, {
+        redirect: 'error',
+        credentials: 'omit',
+        signal,
+        headers: {
+          Accept: 'application/pdf, application/octet-stream',
+          'User-Agent': `PaperPane/${version} (user-initiated PDF request)`,
+        },
+      })
+    } catch {
+      throw Error('Could not reach ' + site + '.')
+    }
+    if (!response.ok || !response.body)
+      throw Error(site + ' did not provide a PDF (HTTP ' + response.status + ').')
+    const pieces = []
+    let length = 0
+    progress()
+    for await (const piece of response.body) {
+      signal.throwIfAborted()
+      if (!piece.length) continue
+      progress()
+      length += piece.length
+      if (length > max) throw Error('This download exceeds 64 MB.')
+      pieces.push(piece)
+    }
+    signal.throwIfAborted()
+    return Buffer.concat(pieces)
+  } catch (error) {
+    if (signal.aborted) throw Error('The download from ' + site + ' timed out. Please retry.')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
 }
 async function metadata(url, accept, request) {
   const response = await request(url, {

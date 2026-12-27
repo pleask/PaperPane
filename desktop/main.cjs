@@ -174,7 +174,7 @@ handle('find-paper', async (title, token, skipSite) => {
       (url, opts) =>
         net.fetch(url, {
           ...opts,
-          signal: AbortSignal.any([opts.signal, signal, AbortSignal.timeout(12000)]),
+          signal: AbortSignal.any([opts.signal, signal]),
         }),
     )
   })
