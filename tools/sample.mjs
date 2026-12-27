@@ -19,7 +19,7 @@ const [ink, muted, plum, light, copper, line, paper] = [
   'EAE5E7',
   '986239',
   'C4BBC1',
-  'F2F0E9',
+  'FFFFFF',
 ].map((v) => rgb(...v.match(/../g).map((x) => parseInt(x, 16) / 255)))
 const pages = Array.from({ length: 4 }, () => doc.addPage([612, 792]))
 const dests = {
