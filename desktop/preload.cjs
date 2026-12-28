@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('paperPane', {
   onLookupProgress: subscribe('lookup-progress'),
   findPaper: call('find-paper'),
   searchConcept: call('search-concept'),
+  searchAuthor: call('search-author'),
   cancelLookup: call('cancel-lookup'),
   watch: call('watch'),
   clear: call('clear'),

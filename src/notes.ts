@@ -41,6 +41,20 @@ export function pageNote(at: Pos): Place {
   return { ...pagePlace(at.page, clamp(at.y)), label: 'Page ' + (at.page + 1) }
 }
 
+// A margin selection is one note, even when its ink spans several PDF pages.
+// Project the geometry for the viewer and PDF export, leaving the note intact.
+export function notePages(to: Place): Place[] {
+  if (to.kind !== 'region' || !to.regions?.length) return [to]
+  const pages = new Map<number, Place & { boxes: NonNullable<Place['boxes']> }>()
+  for (const { page, rect } of to.regions) {
+    if (rect.w <= 0 || rect.h <= 0) continue
+    const existing = pages.get(page)
+    if (existing) existing.boxes.push(rect)
+    else pages.set(page, { ...to, page, x: rect.x, y: rect.y, boxes: [rect] })
+  }
+  return [...pages.values()]
+}
+
 export function newNote(
   book: Paper,
   context: string,
@@ -186,7 +200,8 @@ export function findNotes(
     if (Boolean(n.deleted) !== (filter === 'Trash')) return false
     if (filter === 'Pinned' && !n.pinned) return false
     if (filter === 'To do' && !tasks(n.text)) return false
-    if (filter === 'Highlights' && !n.quote) return false
+    if (filter === 'Highlights' && !n.quote && !(n.to.kind === 'region' && n.to.regions?.length))
+      return false
     if (!terms.length) return true
     const searchable = normal(
       [
@@ -231,6 +246,8 @@ export function noteLabel(n: Note) {
 }
 export function sourceLabel(n: Note, to = n.to) {
   if (n.origin?.unplaced) return n.to.label
+  const last = to.kind === 'region' ? to.regions?.at(-1)?.page : undefined
+  if (last !== undefined && last > to.page) return 'Pages ' + (to.page + 1) + '–' + (last + 1)
   const page = 'p. ' + (to.page + 1)
   if (['passage', 'page'].includes(to.kind)) return page
   return to.label + ' · ' + page

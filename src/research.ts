@@ -7,9 +7,12 @@ import { titleKey } from '../desktop/publications.mjs'
 import { resolveCitation, type CitationOptions } from './resolveCitation.ts'
 import { evidenceFor, labels, refsFor, type Evidence } from './evidence.ts'
 import { visualEvidence } from './visualEvidence.ts'
+import { regionItem } from './cardEvidence.ts'
 import type {
   Answer,
   AnswerInput,
+  AuthorLookup,
+  WebSource,
   EvidenceItem,
   Plan,
   PlanSource,
@@ -104,6 +107,7 @@ function catalogue(library: ReturnType<typeof readCards>, seed: LocalExcerpt[], 
 function anchorEvidence(book: Paper, study: Research): Evidence | undefined {
   const at = study.anchor,
     box = at?.boxes?.[0]
+  if (at?.kind === 'region') return regionItem(book, at, study.question)
   if (!at || !box) return
   const sheet = book.sheets[at.page]
   if (!sheet) return
@@ -150,10 +154,14 @@ function uniqueEvidence(candidates: Evidence[], limit: number) {
 }
 function findMain(book: Paper, study: Research) {
   const anchor = anchorEvidence(book, study)
+  // An image-only strip has no terms to search for. A generic explanation
+  // question would otherwise retrieve unrelated text or a nearby table.
+  if (study.anchor?.kind === 'region' && study.explain && !study.selected) return anchor ? [anchor] : []
   const q = study.explain
     ? study.selected || study.question
     : study.question + ' ' + (study.selected || '')
   const primary = evidenceFor(book, q, study.explain ? 7 : 12)
+  if (anchor?.to.kind === 'region') return uniqueEvidence([anchor, ...primary], study.explain ? 7 : 12)
   if (anchor && study.anchor) {
     const nearby = evidenceFor(book, 'page ' + (study.anchor.page + 1) + ' ' + q, 12)
       .filter((e) => e.to.page === study.anchor?.page && isVisual(e.to))
@@ -227,6 +235,35 @@ function canSuggestBackground(term: string) {
     /^[\p{L}\p{M}\d +–\-‐'’()]+$/u.test(term)
   )
 }
+// This only enables classification. A public lookup still requires the
+// model to identify a specific author and the desktop bridge to validate it.
+function possibleName(term: string) {
+  if (term.length > 96 || /^(?:figure|fig|table|section|equation|eq)\.?\s*\d/i.test(term)) return false
+  const name = term.replace(/[\d,;.*†‡§¶⁎∗#✉\s]+$/u, '')
+  const words = name.split(' ')
+  const capitals = words.filter((w) => /[\p{Lu}\p{Lt}\p{Lo}]/u.test(w))
+  return (
+    words.length <= 8 &&
+    (capitals.length >= 2 || capitals.includes(words.at(-1)!)) &&
+    /\p{L}.*\p{L}/u.test(name) &&
+    /^[\p{L}\p{M} .,'’‘ʼ·‐‑–-]+$/u.test(name)
+  )
+}
+
+function matchesSelection(name: string, term: string, passage: string) {
+  const key = (value: string) => {
+    const letters = value
+      .normalize('NFKD')
+      .replace(/[\p{M}'’‘ʼ]/gu, '')
+      .toLowerCase()
+    return ' ' + (letters.match(/\p{L}+/gu) ?? []).join(' ') + ' '
+  }
+  const full = key(name)
+  const selected = key(term)
+  // A selected surname can expand to the full name printed beside it.
+  return full === selected || (full.includes(selected) && key(passage).includes(full))
+}
+
 function missingDefinition(answer: Answer, allowPartial = false) {
   if (!answer.findings.length || (!allowPartial && answer.limitation.trim())) return true
   const explanation = answer.findings
@@ -308,7 +345,10 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       id,
       source,
       page: e.web ? 0 : to.page + 1,
-      label: shorten(to.label, 225),
+      label: shorten(
+        to === base.anchor && to.kind === 'region' ? 'Selected area · ' + to.label : to.label,
+        225,
+      ),
       section: heading(section),
       text: text.slice(0, 3500),
       refs: linked,
@@ -464,6 +504,54 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   // Share the excerpt budget across the main paper, cited sources and
   // sidebar items so one long answer cannot displace the main document.
   const webHits: Entry[] = []
+  const searchWeb = async (operation: (token: string) => Promise<WebSource[]>) => {
+    const hits = await withToken(
+      signal,
+      async (token) => {
+        let active = true
+        const off = bridge.onLookupProgress?.((event) => {
+          if (active && event.token === token && !signal.aborted) publish({ progress: event.message })
+        })
+        const close = () => {
+          if (!active) return
+          active = false
+          off?.()
+        }
+        signal.addEventListener('abort', close, { once: true })
+        try {
+          return await operation(token)
+        } finally {
+          signal.removeEventListener('abort', close)
+          close()
+        }
+      },
+      'lookup',
+    )
+    // A second lookup may return a different excerpt or fragment link
+    // on a page we have already checked. Keep its original source ID.
+    const pages = new Set(webHits.map(({ item }) => item.bookId))
+    const snippets = new Set(webHits.map(({ item }) => item.text))
+    const added: Entry[] = []
+    for (const hit of hits) {
+      const name = 'Web · ' + hit.host
+      const bookId = 'web:' + hit.url.split('#')[0]
+      if (!hit.text.trim() || pages.has(bookId) || snippets.has(hit.text)) continue
+      pages.add(bookId)
+      snippets.add(hit.text)
+      library.include(bookId, hit.title, name, false, true)
+      added.push(
+        entry({
+          bookId,
+          web: hit.url,
+          text: hit.text,
+          refs: [],
+          to: { kind: 'passage', page: 0, y: 0, label: name },
+        }),
+      )
+    }
+    webHits.unshift(...added)
+    return added.length
+  }
   const collect = () =>
     chooseEvidence([
       anchor,
@@ -474,7 +562,11 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       ...open,
     ])
   let lastImageId: string | undefined
-  const answerFrom = async (rows: Entry[], illustration?: Entry): Promise<Answer> => {
+  const answerFrom = async (
+    rows: Entry[],
+    illustration?: Entry,
+    mode: Pick<AnswerInput, 'allowAuthor' | 'author'> = {},
+  ): Promise<Answer> => {
     if (!rows.length)
       return {
         summary: '',
@@ -483,18 +575,25 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
           'No relevant passages were found. Try a more specific term or select the passage on the page.',
       }
     publish({
-      progress: illustration
-        ? 'Reading ' + illustration.data.label + ' on page ' + illustration.data.page + '…'
-        : webHits.length
-          ? 'Checking the explanation against the sources…'
-          : base.explain
-            ? groups.size
-              ? 'Reading the source…'
-              : 'Reading the surrounding text…'
-            : 'Writing an answer with sources…',
+      progress: mode.author
+        ? 'Checking the author against the paper…'
+        : illustration
+          ? 'Reading ' + illustration.data.label + ' on page ' + illustration.data.page + '…'
+          : webHits.length
+            ? 'Checking the explanation against the sources…'
+            : base.explain
+              ? groups.size
+                ? 'Reading the source…'
+                : 'Reading the surrounding text…'
+              : 'Writing an answer with sources…',
       evidence: rows.slice(0, Math.max(3, targets.length + 1)).map((e) => e.item),
     })
-    // Prefer the pictured sidebar objects when the question refers to them.
+    // A margin selection is explicit, even if it contains no selectable
+    // text, comes from another PDF or mentions a figure somewhere else.
+    const region =
+      base.anchor?.kind === 'region'
+        ? rows.find(({ item }) => item.bookId === focus?.id && item.to === base.anchor)
+        : undefined
     const pinned = library.groups.flatMap(({ detail }, i) =>
       ['figure', 'table', 'equation', 'region', 'footnote'].includes(detail.kind) ? sides[i] : [],
     )
@@ -504,21 +603,30 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       Number(data.label.length >= 4 && topic.includes(data.label.toLowerCase())) * 4 +
       Number(attached.has(data.id)) * 2 +
       Number(topic.includes(data.label.toLowerCase().split(' ')[0]))
-    const visualRows = base.explain
-      ? explanationImages(rows, base, targets.length > 0)
-      : [...rows].sort((a, b) => priority(b) - priority(a))
+    const visualRows = mode.author
+      ? []
+      : illustration
+        ? [illustration]
+        : base.explain
+          ? region
+            ? []
+            : explanationImages(rows, base, targets.length > 0)
+          : [...rows].sort((a, b) => priority(b) - priority(a))
     const visuals = await imagesFor(
-      illustration ? [illustration] : visualRows,
+      region && !mode.author ? [region, ...visualRows.filter((e) => e !== region)] : visualRows,
       ctx,
-      base.explain ? 1 : 3,
+      base.explain ? (region && illustration ? 2 : 1) : 3,
     )
+    if (region && !selected && visuals[0]?.id !== region.data.id)
+      throw Error('Couldn’t read the selected area. Try selecting it again.')
     lastImageId = visuals[0]?.id
     const payload: AnswerInput = {
       ...request,
       ...frame(rows),
+      ...mode,
       explain: base.explain,
       nearby:
-        base.explain && base.follow && !records.length && base.anchor
+        !mode.author && base.explain && base.follow && !records.length && base.anchor
           ? references.filter((r) => rows[0].data.refs.includes(r.id)).slice(0, 8)
           : undefined,
       visuals,
@@ -532,7 +640,10 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       })),
     }
     return withToken(signal, async (token) => {
-      if (!base.explain || !bridge.onExplanationText) return bridge.answerResearch(payload, token)
+      // Never flash a provisional byline or a profile before its identity
+      // and citations have been checked.
+      if (!base.explain || !bridge.onExplanationText || mode.allowAuthor || mode.author)
+        return bridge.answerResearch(payload, token)
       // This channel carries only the current finding's public answer text.
       // A cancelled request may still finish after another selection starts.
       let active = true
@@ -562,10 +673,88 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       }
     })
   }
-  await retrieve()
-  let rows = collect()
-  let answer = await answerFrom(rows)
   const term = normal(selected || '')
+  const searchAuthor =
+    base.explain && base.follow && base.web && base.anchor && possibleName(term)
+      ? bridge.searchAuthor
+      : undefined
+  // Author names are sometimes links to bibliography entries. Classify
+  // these selections before downloading a paper that may not be needed.
+  if (!searchAuthor) await retrieve()
+  let rows = collect()
+  let answer = await answerFrom(rows, undefined, searchAuthor ? { allowAuthor: true } : undefined)
+
+  function complete(answer: Answer) {
+    const used = new Set(answer.findings.flatMap((f) => f.evidence))
+    publish({
+      summary: answer.summary,
+      findings: answer.findings,
+      preview: undefined,
+      status: 'complete',
+      progress: '',
+      limitation: [...warnings, answer.limitation].filter(Boolean).join(' '),
+      evidence: rows
+        .filter((e) => used.has(e.item.id))
+        .map(({ item }) => {
+          const paper = ctx.books.get(item.bookId)
+          // Keep the entire source passage, but start near the actual term in
+          // long excerpts. The selection itself already has its exact position.
+          if (!base.explain || !paper || !term || item.to.kind !== 'passage' || item.to === main[0]?.to)
+            return item
+          const line = item.to.boxes?.find((b) =>
+            paper.sheets[item.to.page]?.rows.some(
+              (r) =>
+                r.y === b.y && r.x === b.x && normal(r.text).toLowerCase().includes(term.toLowerCase()),
+            ),
+          )
+          return line ? { ...item, to: { ...item.to, y: line.y, x: line.x } } : item
+        }),
+      sources: records.filter((r) => r.status === 'ready' || !r.ref.key?.startsWith('background:')),
+    })
+  }
+
+  // The paper can establish authorship without saying what the author
+  // works on. A byline alone must not short-circuit the public search.
+  if (searchAuthor && answer.author !== undefined) {
+    const unresolved = (limitation = 'I couldn’t verify which author this is from public sources.') =>
+      complete({ summary: '', findings: [], limitation })
+    if (!answer.author?.name || !matchesSelection(answer.author.name, term, rows[0].data.text))
+      return unresolved('I couldn’t verify the author’s full name from this selection.')
+    const { name, field } = answer.author
+    const author: AuthorLookup = { name, field }
+    publish({ progress: 'Looking up ' + name + ' in public research profiles…', preview: undefined })
+    try {
+      await searchWeb((token) => searchAuthor(author, token))
+    } catch (error) {
+      signal.throwIfAborted()
+      return unresolved('The author search failed. ' + shorten(explain(error), 145))
+    }
+    // Keep the selected byline and its paper metadata alongside the public
+    // sources. Other mentions of the same surname can describe someone else.
+    if (!webHits.length) return unresolved()
+    const byline = rows[0]
+    const checkProfile = () => {
+      rows = chooseEvidence([[byline], webHits])
+      return answerFrom(rows, undefined, { author })
+    }
+    let profile = await checkProfile()
+    // Try publications once when the profile was inconclusive. The verifier
+    // handles namesakes separately, so ambiguity never triggers a wider search.
+    if (profile.retryAuthor === true && !profile.findings.length) {
+      publish({ progress: 'Looking for publications by ' + name + '…', preview: undefined })
+      try {
+        const added = await searchWeb((token) => searchAuthor(author, token, true))
+        if (added) profile = await checkProfile()
+      } catch {
+        // Preserve the original limitation if the follow-up was unavailable.
+        signal.throwIfAborted()
+      }
+    }
+    const publicIds = new Set(rows.filter((row) => row.item.web).map((row) => row.data.id))
+    const findings = profile.findings.filter((f) => f.evidence.some((id) => publicIds.has(id)))
+    if (!findings.length) return unresolved(profile.limitation || undefined)
+    return complete({ summary: '', findings, limitation: profile.limitation })
+  }
   const allowBackground = canSuggestBackground(term)
   const webSearch = base.web && base.explain && base.follow ? bridge.searchConcept : undefined
   const topic = shorten(term, 160)
@@ -581,6 +770,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     rows = more
     answer = updated
   }
+  if (searchAuthor && targets.length) await refresh()
   // PDF text extraction can flatten or lose a formula. If the missing
   // evidence is a specific numbered object in this paper, show the model
   // the printed object once before looking outside the paper.
@@ -640,7 +830,13 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     )
     const linked =
       base.anchor && focus && lines.length ? refsFor(focus.sheets[base.anchor.page], lines) : []
-    const adjacent = linked.length === 1 && focus ? ids.get(refKey(focus.id, linked[0])) : undefined
+    const regionRefs = base.anchor?.kind === 'region' ? local[0]?.data.refs : undefined
+    const adjacent =
+      regionRefs?.length === 1
+        ? regionRefs[0]
+        : linked.length === 1 && focus
+          ? ids.get(refKey(focus.id, linked[0]))
+          : undefined
     let concept = ''
     publish({ progress: 'Checking which paper explains this…', preview: undefined })
     try {
@@ -738,34 +934,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     if (needsWeb) {
       publish({ progress: 'Searching the web for an explanation…', preview: undefined })
       try {
-        const hits = await withToken(
-          signal,
-          async (token) => {
-            const off = bridge.onLookupProgress?.((event) => {
-              if (event.token === token && !signal.aborted) publish({ progress: event.message })
-            })
-            try {
-              return await webSearch(concept, token)
-            } finally {
-              off?.()
-            }
-          },
-          'lookup',
-        )
-        for (const hit of hits) {
-          const name = 'Web · ' + hit.host
-          const bookId = 'web:' + hit.url.split('#')[0]
-          library.include(bookId, hit.title, name, false, true)
-          webHits.push(
-            entry({
-              bookId,
-              web: hit.url,
-              text: hit.text,
-              refs: [],
-              to: { kind: 'passage', page: 0, y: 0, label: name },
-            }),
-          )
-        }
+        await searchWeb((token) => webSearch(concept, token))
         await refresh()
       } catch (error) {
         signal.throwIfAborted()
@@ -800,29 +969,5 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       }
     }
   }
-  const used = new Set(answer.findings.flatMap((f) => f.evidence))
-  publish({
-    ...answer,
-    preview: undefined,
-    status: 'complete',
-    progress: '',
-    limitation: [...warnings, answer.limitation].filter(Boolean).join(' '),
-    evidence: rows
-      .filter((e) => used.has(e.item.id))
-      .map(({ item }) => {
-        const paper = ctx.books.get(item.bookId)
-        // Keep the entire source passage, but start near the actual term in
-        // long excerpts. The selection itself already has its exact position.
-        if (!base.explain || !paper || !term || item.to.kind !== 'passage' || item.to === main[0]?.to)
-          return item
-        const line = item.to.boxes?.find((b) =>
-          paper.sheets[item.to.page]?.rows.some(
-            (r) =>
-              r.y === b.y && r.x === b.x && normal(r.text).toLowerCase().includes(term.toLowerCase()),
-          ),
-        )
-        return line ? { ...item, to: { ...item.to, y: line.y, x: line.x } } : item
-      }),
-    sources: records.filter((r) => r.status === 'ready' || !r.ref.key?.startsWith('background:')),
-  })
+  complete(answer)
 }

@@ -4,6 +4,14 @@ import { launch } from './browser.mjs'
 
 const { page, browser, errors, externalRequests, go, ready, open, snap } = await launch(1300, 900)
 const main = page.locator('.mainview')
+const popup = page.locator('.selection-popover')
+const action = (name) => popup.getByRole('button', { name, exact: true })
+const toolbar = () =>
+  popup
+    .locator('.selection-toolbar button')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('aria-label') || button.innerText.trim()),
+    )
 const pieces = page.locator('.railcontent [data-kind="region"]')
 const latest = pieces.first()
 const photos = latest.locator('.clip-image canvas')
@@ -30,7 +38,19 @@ async function begin(x, y, endY, endX = x) {
   await page.mouse.move(endX, endY, { steps: 6 })
   await page.locator('.margin-select.dragging .margin-band').first().waitFor()
 }
+async function expectSelection(count, view = main) {
+  await action('Add to sidebar').waitFor()
+  assert.equal(await pieces.count(), count, 'Releasing the margin should leave the sidebar alone')
+  assert.equal(await page.locator('.margin-select.dragging').count(), 0)
+  await view.locator('.margin-band').first().waitFor()
+}
+async function addSelection(count, view = main) {
+  await expectSelection(count, view)
+  await action('Add to sidebar').click()
+  await popup.waitFor({ state: 'hidden' })
+}
 async function expectClips(count, pages = 1) {
+  await pieces.nth(count - 1).waitFor()
   await photos.nth(pages - 1).waitFor()
   assert.equal(await photos.count(), pages)
   assert.equal(await pieces.count(), count)
@@ -61,6 +81,15 @@ async function goTo(n) {
   return box(main.locator('.page[data-page="' + n + '"][data-ready=true]'))
 }
 try {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text) => {
+          window.copied = text
+        },
+      },
+    })
+  })
   await go()
   await main.locator('.page[data-index="2"]').first().waitFor()
   await main.evaluate((el) => (el.scrollTop = 90))
@@ -76,8 +105,10 @@ try {
   await page.mouse.down()
   await page.mouse.move(x + 145, y, { steps: 10 })
   await page.mouse.up()
-  await page.locator('.selection').getByRole('button', { name: 'Add to sidebar' }).waitFor()
+  await action('Add to sidebar').waitFor()
+  const textActions = await toolbar()
   await page.keyboard.press('Escape')
+  await popup.waitFor({ state: 'hidden' })
   await main.locator('[data-target="figure.1"]').first().click()
   await page.locator('[data-kind="figure"] .stack-remove').click()
   assert.equal(await pieces.count(), 0)
@@ -85,6 +116,28 @@ try {
   await page.mouse.move(left, y)
   await main.locator('.margin-band').waitFor()
   await page.mouse.click(left, y)
+  // A hover band alone would disappear when the pointer leaves the margin.
+  await page.mouse.move(x + 80, y)
+  await expectSelection(0)
+  assert.deepEqual(await toolbar(), textActions)
+  assert.equal(await page.locator('.railcontent .stack-item').count(), 0)
+  await page.keyboard.press('Escape')
+  await popup.waitFor({ state: 'hidden' })
+  await main.locator('.margin-band').waitFor({ state: 'hidden' })
+  assert.equal(await pieces.count(), 0)
+
+  // Copy uses the actual selected lines, even for a reverse drag.
+  await begin(right, last, y)
+  await page.mouse.up()
+  await expectSelection(0)
+  await action('Copy selection').click()
+  await popup.waitFor({ state: 'hidden' })
+  const copied = await page.evaluate(() => window.copied)
+  assert.match(copied, /to compare the figure[\s\S]*Alongside starts empty/)
+  assert.doesNotMatch(copied, /Half as many mistakes|The old method gets/)
+
+  await page.mouse.click(left, y)
+  await addSelection(0)
   await expectClips(1)
   const single = await pixels(photos.first())
   assert.ok(single.ink > 40 && single.width > single.height * 20)
@@ -94,10 +147,12 @@ try {
   // margin should raise the same clip instead of adding a duplicate.
   await begin(left, y, last, x + 240)
   await page.mouse.up()
+  await addSelection(1)
   await expectClips(2)
   assert.ok((await pixels(photos.first())).height > single.height * 2)
   await begin(right, last, y)
   await page.mouse.up()
+  await addSelection(2)
   await expectClips(2)
   await begin(right, y, last + 60)
   await page.keyboard.press('Escape')
@@ -114,6 +169,7 @@ try {
     chart.y + chart.height * 0.54,
   )
   await page.mouse.up()
+  await addSelection(2)
   await expectClips(3)
   const painted = await pixels(photos.first())
   assert.ok(painted.copper > 1000 && painted.plum > 1000)
@@ -139,6 +195,7 @@ try {
     first.height * 1.25 + 45 - port.height,
   )
   await page.mouse.up()
+  await addSelection(3)
   await expectClips(4, 2)
   assert.match(await latest.locator('.stack-toggle').innerText(), /Pages 1–2/)
   for (const canvas of await photos.all()) assert.ok((await pixels(canvas)).ink > 100)
@@ -151,13 +208,14 @@ try {
   await side.locator('.page[data-ready=true]').first().waitFor()
   await begin(await margin(side), (await line(side)).y, (await line(side, 'Alongside starts empty')).y)
   await page.mouse.up()
+  await addSelection(4, side)
   await expectClips(5)
   assert.equal(await scroll(), mainPosition)
   assert.equal(await page.locator('[data-kind="paper"]').count(), 1)
   assert.deepEqual(errors, [])
   assert.deepEqual(externalRequests, [])
   console.log(
-    'Margin clicks, forward/reverse drags, Escape, text and links, chart fidelity, persistence, multi-page and sidebar clips passed',
+    'Margin popovers, copy, forward/reverse drags, Escape, text and links, chart fidelity, persistence, multi-page and sidebar clips passed',
   )
 } catch (error) {
   await snap('margin-ui-failed')

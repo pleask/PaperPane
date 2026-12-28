@@ -3,7 +3,7 @@ import { createContext, useContext, type CSSProperties, type ReactNode } from 'r
 import { MessageSquareText } from 'lucide-react'
 import type { Jump, Rect } from './core.ts'
 import type { Note } from './notes.ts'
-import { noteLabel } from './notes.ts'
+import { noteLabel, notePages } from './notes.ts'
 
 type Mark = Jump & { note: Note; first: boolean; ink: boolean }
 type Marks = Map<string, Map<number, Mark[]>>
@@ -32,17 +32,21 @@ export function noteMarks(notes: Note[]) {
   const marks: Marks = new Map()
   for (const note of notes) {
     if (note.deleted || note.origin?.unplaced) continue
-    const { to } = note
     const source = marks.get(note.source) ?? new Map<number, Mark[]>()
     marks.set(note.source, source)
-    const items = source.get(to.page) ?? []
-    source.set(to.page, items)
-    const rects = to.boxes?.length
-      ? to.boxes
-      : [to.regions?.[0]?.rect ?? { x: to.x ?? 0.1, y: to.y, w: 0, h: 0 }]
-    rects.forEach((rect, i) =>
-      items.push({ to, rect, excerpt: note.quote, note, first: i === 0, ink: !!to.boxes?.length }),
-    )
+    for (const to of notePages(note.to)) {
+      const items = source.get(to.page) ?? []
+      source.set(to.page, items)
+      const rects = to.boxes?.length
+        ? to.boxes
+        : [to.regions?.[0]?.rect ?? { x: to.x ?? 0.1, y: to.y, w: 0, h: 0 }]
+      // Viewer uses ink for hit testing. Keep wide strips transparent to clicks
+      // on underlying content and let the pin on each page open the same note.
+      const ink = !!to.boxes?.length && to.kind !== 'region'
+      rects.forEach((rect, i) =>
+        items.push({ to, rect, excerpt: note.quote, note, first: i === 0, ink }),
+      )
+    }
   }
   return marks
 }
@@ -80,7 +84,7 @@ export function NoteLayer({
   const pinned: { x: number; y: number }[] = []
   return (
     <>
-      {points.map(({ note, rect, first, ink }, i) => {
+      {points.map(({ note, to, rect, first, ink }, i) => {
         // Text remains selectable. Only the small margin button consumes a click.
         const position: CSSProperties = {
           left: rect.x * 100 + '%',
@@ -114,7 +118,7 @@ export function NoteLayer({
                 : undefined
             }
           >
-            {ink && <span className="note-ink" style={position} />}
+            {!!to?.boxes?.length && <span className="note-ink" style={position} />}
             {first && !clipped && (
               <button
                 type="button"

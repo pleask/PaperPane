@@ -175,9 +175,9 @@ export function Help({ close }: { close: () => void }) {
     <Modal title="Reading in PaperPane" onClose={close}>
       <p>
         Click a reference to open it at the top of the sidebar. Click its name to collapse or expand it,
-        or × to remove it. To keep a passage, select text in either pane and choose{' '}
-        <strong>Add to sidebar</strong>. Drag in either page margin to keep a strip of the original PDF,
-        including any diagrams and equations.
+        or × to remove it. Select text or drag in either page margin to open the same menu. Choose{' '}
+        <strong>Add to sidebar</strong> to keep the words you selected or, after a margin drag, the
+        original strip of the PDF, including any diagrams and equations.
       </p>
       <p>
         Click a figure, table or equation in the sidebar to enlarge it. Click the page number at the top
@@ -239,12 +239,14 @@ export function Help({ close }: { close: () => void }) {
             Highlight text to see an explanation, then choose <strong>Pin explanation</strong> to keep it
             alongside. If the paper leaves a term unexplained, PaperPane can check its references and
             look for an original paper online. If those sources leave a gap, it searches the web for the
-            concept. You can turn these options off in the document title menu.
+            concept. Select an author’s name to look up their research and see the sources. You can turn
+            these options off in the document title menu.
           </p>
           <p>
             Explanations and answers use your ChatGPT plan. Terra receives the question or selection,
             relevant excerpts and PDF crops. Questions can also include earlier exchanges. Web searches
-            use a paper title or a short public term. PaperPane checks the pages it cites.
+            use a paper title, a short public term or a selected author’s name and field. PaperPane
+            checks the pages it cites.
           </p>
         </>
       )}

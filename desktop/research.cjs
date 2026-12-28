@@ -2,6 +2,7 @@
 // Planning and answering run without file paths or tools. A plan may suggest a
 // public title or concept. Only retrieved excerpts can be cited.
 const { publicConcept } = require('./web-source.cjs')
+const { publicAuthor, authorFields, mentionsAuthor } = require('./author-source.cjs')
 const { codexJson } = require('./rank.cjs')
 const string = { type: 'string' }
 const array = (items) => ({ type: 'array', items })
@@ -212,6 +213,124 @@ function plainExplanation(value) {
     )
     .trim()
 }
+// Public name searches are a separate path from publicConcept. A model may
+// classify a selection, but cannot choose a different person to look up.
+function nameWords(value) {
+  return (
+    value
+      .normalize('NFKD')
+      .replace(/[\p{M}'’‘ʼ]/gu, '')
+      .toLowerCase()
+      .match(/\p{L}+/gu) || []
+  )
+}
+function selectedAuthor(value, data) {
+  const candidate = publicAuthor(value)
+  const anchor = data.evidence[0]
+  if (!candidate || !data.selected || anchor?.source !== (data.selectedFrom || 'main')) return
+  const selection = data.selected.replace(/[\s*†‡§¶⁎∗,;#✉¹²³⁴⁵⁶⁷⁸⁹⁰\d]+$/gu, '').trim()
+  if (selection.length > 120 || !/^[\p{L}\p{M} .’‘ʼ'‐‑–-]+$/u.test(selection)) return
+  const selected = nameWords(selection).join(' ')
+  const full = nameWords(candidate.name).join(' ')
+  if (!selected || !full) return
+  if (selected === full) return candidate
+  // Only expand a partial selection using the paper's actual byline. Do
+  // not complete a surname from memory, another excerpt or the web results.
+  if (
+    !(' ' + full + ' ').includes(' ' + selected + ' ') ||
+    !/[\p{Lu}\p{Lt}\p{Lo}]/u.test(selection) ||
+    (anchor.page !== 1 &&
+      !/\b(?:authors?|byline|contributors|references|bibliography|works cited)\b/i.test(
+        anchor.section + ' ' + anchor.label,
+      ))
+  )
+    return
+  const context = ' ' + nameWords(anchor.text.replace(/\S+@\S+/g, '')).join(' ') + ' '
+  const part = ' ' + selected + ' '
+  if (context.includes(' ' + full + ' ') && context.indexOf(part) === context.lastIndexOf(part))
+    return candidate
+}
+
+const classifyAuthor =
+  'First decide if the entire selection is the name of a researcher. Check the byline, citation or surrounding prose. When it is, request a public profile even if you can already identify an author or affiliation. Set author.name to the exact full name as printed, omitting footnote markers. Only expand a partial name when the full name is unambiguous in the byline of the first excerpt. Never infer a first name or expand initials from memory. For an unresolved surname, give only the selected surname in author.name. Choose the closest broad author.field from the permitted values or leave it empty. Do not include titles, contact information, affiliations, project names or private details in either field. Leave answer, evidence and other lookup fields empty and set needsSource to true. ' +
+  'For anything else leave both author fields empty and explain the selection normally. Never look up an incidental person mentioned nearby, or treat a method, eponym, dataset, institution, acronym, subject of a case study, pseudonym or private individual as a researcher. '
+
+function bylineOnly(answer) {
+  // “Coauthored another study on …” is useful professional context. Only
+  // suppress a bare statement about the authorship of the open paper.
+  const byline =
+    /\b(?:byline|(?:is|as|among|of|listed|named|and) (?:one of )?(?:(?:the|a|an|this paper[’']s|first|corresponding|lead) )*(?:co[- ]?)?authors?|(?:(?:co[- ]?)?author(?:ed| of)|wrote) (?:this|the) (?:paper|article|study|work))\b/i
+  const work =
+    /\b(?:research(?:es|ing| on| in)|work(?:s|ed|ing)? (?:on|in)|focus(?:es)?|stud(?:ies|ied)|develop(?:s|ed)|speciali[sz](?:es|ing)|known for|explor(?:es|ed)|contribut(?:es|ed)|investigat(?:es|ed)|projects? include|also (?:co[- ]?)?(?:authored|wrote|published))\b/i
+  return byline.test(answer) && !work.test(answer)
+}
+
+async function researcherProfile(data, candidate, signal, run) {
+  const author = selectedAuthor(candidate, data)
+  const unknown = (ambiguous = false, canRetry = false) => ({
+    ...(canRetry && !ambiguous ? { retryAuthor: true } : {}),
+    summary: '',
+    findings: [],
+    limitation: ambiguous
+      ? 'I couldn’t distinguish the researchers with this name well enough to identify the author.'
+      : 'I couldn’t verify a public research profile for this author.',
+  })
+  if (!author) return unknown()
+  const pages = new Map(data.documents.filter((doc) => doc.web).map((doc) => [doc.id, doc.title]))
+  const profileIds = new Set(
+    data.evidence
+      .filter(
+        (row) =>
+          pages.has(row.source) && mentionsAuthor(pages.get(row.source) + '\n' + row.text, author.name),
+      )
+      .map((row) => row.id),
+  )
+  if (!profileIds.size) return unknown()
+  const rows = data.evidence.filter((row, index) => !index || profileIds.has(row.id))
+  const documents = data.documents.filter((doc) => rows.some((row) => row.source === doc.id))
+  const paper = documents.find((doc) => doc.id === data.selectedFrom)
+  const profile = await run({
+    signal,
+    purpose: 'check the researcher’s profile',
+    timeoutMs: 18000,
+    schema: object({
+      identity: { type: 'string', enum: ['confirmed', 'ambiguous', 'unverified'] },
+      evidence: array(string),
+      answer: string,
+    }),
+    prompt:
+      safety +
+      'The reader highlighted a name. Answer “Who is this researcher and what else have they worked on?” They already have the paper open. Do not summarise this paper or recite its byline. ' +
+      'Check identity first. The first excerpt and title identify the paper being read. Link the name on a public page to it through a shared publication, coauthor, affiliation or specific research topic. A matching name or broad field alone is insufficient. The supplied field is a search hint only. A web record matching this publication, selected name and coauthors confirms authorship even without a biography. That does not establish that a different publication by someone of the same name is theirs. Never merge namesakes. If you cannot establish identity use ambiguous for unresolved namesakes or unverified for insufficient evidence and leave evidence and answer empty. ' +
+      'For a confirmed match, lead with their research area. Prefer a professional homepage, research profile or publication list that documents other work. Name one other project or publication and explain the problem it addresses in plain language. A publication listing supports coauthorship and topic, not an individual role or findings. If only this publication can be verified, use one sentence describing the field of this work and where the author was based at the time, if given in the first excerpt. Scope it to this period. Never infer a current role or include private or contact details. ' +
+      'Write one to three sentences in the language of the question, up to 75 words. Cite the web excerpt supporting the professional context first, then any other excerpt needed to verify the identity or affiliation. Use only supplied excerpt IDs. Give plain prose without inline citations, internal IDs, links or Markdown. Input follows as JSON.\n' +
+      JSON.stringify({
+        title: paper?.title || paper?.name || data.title,
+        question: data.question,
+        selected: data.selected,
+        selectedFrom: data.selectedFrom,
+        author,
+        documents,
+        evidence: rows,
+      }),
+  })
+  // Do not stream author biographies. A partial response may still refer
+  // to a namesake, cite an unrelated page or omit its web source entirely.
+  if (profile?.identity !== 'confirmed')
+    return unknown(profile?.identity === 'ambiguous', profile?.identity === 'unverified')
+  const ids = list(profile.evidence, 4)
+  const prose = plainExplanation(text(profile.answer, 2000))
+  if (!prose || !ids.some((id) => profileIds.has(id)) || bylineOnly(prose)) return unknown(false, true)
+  return readAnswer(
+    {
+      summary: '',
+      findings: [{ heading: '', answer: prose, evidence: ids }],
+      limitation: '',
+    },
+    rows,
+  )
+}
+
 async function answerResearch(payload, signal, run = codexJson, preview) {
   const data = common(payload)
   const sources = list(payload.sources, 16).map((r) => ({
@@ -248,11 +367,15 @@ async function answerResearch(payload, signal, run = codexJson, preview) {
     imageIds: visuals.map((i) => i.id),
   })
   if (payload.explain === true) {
+    if (payload.author) return researcherProfile(data, payload.author, signal, run)
     const web = data.documents.some((d) => d.web)
+    const classify = payload.allowAuthor === true && !!data.selected && !sources.length && !web
     const prompt =
       safety +
+      (classify ? classifyAuthor : '') +
       'Explain the highlighted selection in context in one or two sentences (up to 55 words). Silently repair words split across PDF lines. Use the language of the question. For a method or acronym explain what it does. Only apply details from another passage to the selection if they describe the same experiment or example. For a measurement include its units and denominator when relevant. ' +
       'For notation or parameter settings explain what each symbol controls and what the stated values mean in practice. Simply listing the values, naming the method or restating the selection is insufficient. ' +
+      'Explain what the reader would need to know beyond the sentence itself. For an acronym give its role, for a dataset describe what it contains or measures, and for an institution explain its work or relevance. Expanding initials, repeating a name, reciting hyperparameter values or paraphrasing how the paper mentions a method or dataset does not explain it. A byline alone cannot establish a researcher’s background. Set needsSource to true for these gaps. ' +
       'If the excerpts only mention the concept or omit how it works, request a source lookup by leaving evidence and answer empty, specifying exactly what is missing in limitation and setting needsSource to true. Never put a report of missing information in answer. ' +
       (nearby.length
         ? 'When you need a source and a paper in nearby introduced this method, return its supplied reference ID and 4 to 10 search keywords for its explanation or equation in lookup. Only in lookup, if certain of the paper’s public arXiv ID, you may suggest that numeric ID as a search hint. For unknown or unneeded fields use empty strings. A title alone is never evidence. '
@@ -276,10 +399,31 @@ async function answerResearch(payload, signal, run = codexJson, preview) {
         answer: string,
         limitation: string,
         needsSource: { type: 'boolean' },
+        ...(classify
+          ? { author: object({ name: string, field: { type: 'string', enum: authorFields } }) }
+          : {}),
         ...(nearby.length ? { lookup: object({ id: string, query: string, arxiv: string }) } : {}),
       }),
-      onDelta: preview ? explanationPreview(data.evidence, preview) : undefined,
+      onDelta: preview && !classify ? explanationPreview(data.evidence, preview) : undefined,
     })
+    if (classify) {
+      const author = selectedAuthor(raw?.author, data)
+      if (author) return { summary: '', findings: [], limitation: '', author }
+      // An explicit but unresolved name must not fall through to a public
+      // concept search. Ordinary concepts omit author entirely.
+      if (
+        (typeof raw?.answer === 'string' && bylineOnly(raw.answer)) ||
+        (typeof raw?.author?.name === 'string' &&
+          raw.author.name.trim() &&
+          (raw.needsSource === true || typeof raw.answer !== 'string' || !raw.answer.trim()))
+      )
+        return {
+          summary: '',
+          findings: [],
+          author: null,
+          limitation: 'I couldn’t verify this researcher’s identity.',
+        }
+    }
     const ids = list(raw?.evidence, 4)
     // Empty answers and requests for more context must reach the lookup
     // stage even if the model also returned the ID of a local mention.

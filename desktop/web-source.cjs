@@ -146,11 +146,12 @@ function clean(text) {
 }
 
 // Make a plain-text index only. No source markup is inserted into a window.
-function pageText(html) {
+function pageText(html, listing) {
   const title = clean(html.match(/<title\b[^>]{0,300}>([^<]{1,600})<\/title\s*>/i)?.[1] ?? '')
   const parts = []
   const tags = /<!DOCTYPE\b[^>]{0,120}>|<!--[\s\S]*?-->|<(\/?)([a-z][a-z0-9-]*)\b[^>]{0,8192}>/gi
   let skipped = '',
+    nesting = 0,
     start = 0
   for (const found of html.matchAll(tags)) {
     if (!skipped) parts.push(html.slice(start, found.index))
@@ -158,7 +159,24 @@ function pageText(html) {
     if (!found[2]) continue
     const tag = found[2].toLowerCase()
     if (skipped) {
-      if (found[1] && tag === skipped) skipped = ''
+      if (tag === skipped) {
+        if (!found[1] && tag === 'div' && !found[0].endsWith('/>')) nesting++
+        if (found[1]) {
+          if (nesting) nesting--
+          else skipped = ''
+        }
+      }
+    } else if (
+      !found[1] &&
+      tag === 'div' &&
+      /\saria-hidden\s*=\s*["']?true\b/i.test(found[0]) &&
+      !found[0].endsWith('/>')
+    ) {
+      // Publication pages often include a large, hidden correction dialog
+      // between the authors and the abstract. Skip its nested controls.
+      skipped = tag
+    } else if (listing && tag === 'br') {
+      parts.push('\x1e')
     } else if (!found[1] && tag === 'img' && /formula|equation|math-fallback/i.test(found[0])) {
       // Some reference works put even single symbols in small images.
       // Only use a short, author-supplied text equivalent. Never load the image.
@@ -179,7 +197,8 @@ function pageText(html) {
     else if (/^(?:h\d|p|div|li|section|article|td|th|tr|br|pre)$/.test(tag)) parts.push(' ')
   }
   if (!skipped) parts.push(html.slice(start))
-  return { title, body: clean(parts.join('')) }
+  const plain = parts.join('')
+  return { title, body: clean(plain), rows: listing ? plain.split('\x1e').map(clean) : undefined }
 }
 
 const words = (s) => s.toLowerCase().match(/[\p{L}\d]+/gu) || []
@@ -236,8 +255,8 @@ function excerpt(body, concept, clue) {
 }
 
 const byteLimit = 4 * 1024 * 1024
-async function getPage(address, clue, term, signal, request) {
-  let url = address
+async function getPage(address, clue, term, signal, request, validate = publicPage, locate = excerpt) {
+  let url = validate(address)
   for (let i = 0; i < 4 && url; i++) {
     signal.throwIfAborted()
     const res = await request(url, {
@@ -247,13 +266,13 @@ async function getPage(address, clue, term, signal, request) {
       referrerPolicy: 'no-referrer',
       headers: { Accept: 'text/html, application/xhtml+xml' },
     })
-    if (res.redirected || (res.url && publicPage(res.url) !== url)) {
+    if (res.redirected || (res.url && validate(res.url) !== url)) {
       await res.body?.cancel()
       return
     }
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       await res.body?.cancel()
-      url = publicPage(res.headers.get('location'), url)
+      url = validate(res.headers.get('location'), url)
       continue
     }
     if (
@@ -282,13 +301,14 @@ async function getPage(address, clue, term, signal, request) {
     if (refresh) {
       const target = refresh[0].match(/\bcontent\s*=\s*["']?\s*0\s*;\s*url\s*=\s*([^"'<>\s]+)/i)?.[1]
       if (!target) return
-      const next = publicPage(target, url)
+      const next = validate(target, url)
       if (!next || next === url || new URL(next).origin !== new URL(url).origin) return
       url = next
       continue
     }
-    const { title, body } = pageText(html)
-    const found = excerpt(body, term, clue)
+    const listing = /^https:\/\/(?:www\.)?aclanthology\.org\/people\//.test(url) && locate !== excerpt
+    const { title, body, rows } = pageText(html, listing)
+    const found = locate(body, term, clue, title, rows)
     if (
       !found ||
       /captcha|redirecting|access denied|just a moment|verify you are human|page not found/i.test(title)
@@ -379,4 +399,4 @@ async function findPages(
       pages.push(e)
   return pages
 }
-module.exports = { publicConcept, publicPage, searchConcept }
+module.exports = { publicConcept, publicPage, searchConcept, getPage, sourceSchema: schema }

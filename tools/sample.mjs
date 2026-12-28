@@ -177,7 +177,7 @@ para(
 )
 para(
   187,
-  'To keep the original layout, drag down either margin from the top of the chart to the end of the caption. Release to add that exact strip of the PDF to the sidebar.',
+  'Drag down either margin from the top of the chart to the end of the caption. The same menu opens. Choose “Add to sidebar” to keep that strip of the original PDF.',
 )
 para(
   120,

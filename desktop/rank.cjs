@@ -49,6 +49,10 @@ async function checkChatGPT(dir, stop) {
   if (!/^logged in using chatgpt\s*$/im.test(login))
     throw Error('PaperPane requires ChatGPT sign-in for Codex. API key billing is disabled.')
 }
+// Researchers may have their own professional sites. Only the dedicated
+// public name search can use this marker. Other tools keep their exact
+// domain filters, or no web access, including the private reader.
+const profileSearch = Symbol('public researcher profile')
 function codexFlags(searchDomains) {
   const disabled = [
     'shell_tool',
@@ -74,7 +78,9 @@ function codexFlags(searchDomains) {
       ? [
           'web_search="live"',
           'tools.web_search.context_size="low"',
-          'tools.web_search.allowed_domains=' + JSON.stringify(searchDomains),
+          ...(searchDomains === profileSearch
+            ? []
+            : ['tools.web_search.allowed_domains=' + JSON.stringify(searchDomains)]),
         ]
       : ['web_search="disabled"']),
   ]
@@ -199,7 +205,7 @@ function jpegCrop(image) {
   fail()
 }
 // The CLI sees a disposable working directory, optional cropped images, and a prompt over stdin.
-// Only isolated citation and public concept lookups have web access.
+// Only isolated citation, public concept and researcher lookups have web access.
 async function codexJson({
   prompt,
   schema,
@@ -314,6 +320,7 @@ module.exports = {
   executable,
   codexEnv,
   codexFlags,
+  profileSearch,
   checkChatGPT,
   jpegCrop,
 }

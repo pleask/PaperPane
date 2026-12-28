@@ -1,4 +1,4 @@
-import type { PlanInput, Plan, AnswerInput, Answer } from './researchTypes.ts'
+import type { PlanInput, Plan, AnswerInput, Answer, AuthorLookup, WebSource } from './researchTypes.ts'
 import type { FolderNotes } from './folderNotes.ts'
 import type { Source } from './paper.ts'
 export type LookupUpdate = { message: string; received?: number; total?: number }
@@ -23,7 +23,8 @@ interface Bridge {
   open: () => Promise<Source | null>
   publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
   onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void
-  searchConcept?: (concept: string, token: string) => Promise<import('./researchTypes.ts').WebSource[]>
+  searchConcept?: (concept: string, token: string) => Promise<WebSource[]>
+  searchAuthor?: (author: AuthorLookup, token: string, publications?: boolean) => Promise<WebSource[]>
   findPaper: (title: string, token: string, skipSite?: string) => Promise<Source>
   cancelLookup: (token: string) => Promise<void>
   lookupTitle: (

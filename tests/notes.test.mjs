@@ -7,6 +7,7 @@ import {
   location,
   markdown,
   newNote,
+  notePages,
   noteTags,
   pageNote,
   sourceLabel,
@@ -132,4 +133,26 @@ test('opening a renamed paper recovers both its own notes and context for citati
   assert.equal(anchors([n], new Map([[separate.id, separate]]))[0], n)
   books.set(book.id, book)
   assert.equal(anchors([n], books)[0].source, book.id)
+})
+
+test('margin highlights keep one notebook entry and one pin per page, even on a scanned PDF', () => {
+  const regions = [
+    { page: 0, rect: { x: 0, y: 0.75, w: 1, h: 0.25 } },
+    { page: 1, rect: { x: 0, y: 0, w: 1, h: 0.1 } },
+    { page: 1, rect: { x: 0, y: 0.2, w: 1, h: 0.1 } },
+  ]
+  const to = { kind: 'region', page: 0, y: 0.75, label: 'Pages 1–2', regions }
+  const scanned = newNote(book, book.id, to)
+  const parts = notePages(scanned.to)
+  assert.deepEqual(
+    parts.map((p) => p.page),
+    [0, 1],
+  )
+  assert.deepEqual(parts[0].boxes, [regions[0].rect])
+  assert.deepEqual(parts[1].boxes, [regions[1].rect, regions[2].rect])
+  assert.equal(scanned.to.boxes, undefined)
+  assert.deepEqual(search([scanned], '', 'Highlights'), [scanned])
+  assert.equal(sourceLabel(scanned), 'Pages 1–2')
+  const footnote = { ...to, kind: 'footnote' }
+  assert.deepEqual(notePages(footnote), [footnote])
 })

@@ -154,7 +154,7 @@
     background: #dab7ef19;
     border-color: #dab7ef77;
   }
-  [data-dark-paper] .margin-select.dragging .margin-band {
+  [data-dark-paper] .margin-select:is(.dragging, .selected) .margin-band {
     background: #dab7ef30;
     border-color: var(--plum);
   }

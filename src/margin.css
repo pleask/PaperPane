@@ -26,7 +26,7 @@
   border-block: 1px solid #50425759;
   background: #50425710;
 }
-.margin-select.dragging .margin-band {
+.margin-select:is(.dragging, .selected) .margin-band {
   background: #5042572b;
   border-color: #504257b3;
   box-shadow:

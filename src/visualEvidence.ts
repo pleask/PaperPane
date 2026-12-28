@@ -4,7 +4,7 @@ import { clipBounds, clipContinuations } from './clips.ts'
 
 // A region has explicit user-selected edges. Never infer another crop if its
 // coordinates are missing or malformed, even on a page without a text layer.
-export function regionParts(book: Paper, to: Place) {
+export function regionParts(book: Pick<Paper, 'sheets'>, to: Place) {
   const parts = to.regions
   if (
     (to.kind !== 'region' && to.kind !== 'footnote') ||
@@ -41,11 +41,12 @@ async function objectParts(book: Paper, to: Place, signal: AbortSignal) {
 }
 
 // Render only the printed object with its caption or the selected bands.
-export async function visualEvidence(
+async function renderVisual(
   book: Paper,
   to: Place,
   signal: AbortSignal,
-): Promise<Uint8Array | undefined> {
+  format: 'image/jpeg' | 'image/png',
+): Promise<Blob | undefined> {
   signal.throwIfAborted()
   if (book.stopped || !['figure', 'table', 'equation', 'region', 'footnote'].includes(to.kind)) return
   const regions = regionParts(book, to)
@@ -65,9 +66,11 @@ export async function visualEvidence(
     const width = Math.max(...pages.map((p) => p.w)),
       height = pages.reduce((s, p) => s + p.h, 0) + 8 * (pages.length - 1)
     if (!(width > 0 && height > 0 && Number.isFinite(width + height))) return
-    const scale = Math.min(6, 1500 / Math.max(width, height))
-    canvas.width = Math.min(1500, Math.ceil(width * scale))
-    canvas.height = Math.min(1500, Math.ceil(height * scale))
+    // Keep the model's attachment budget separate from local clipboard quality.
+    const limit = format === 'image/png' ? 3200 : 1500
+    const scale = Math.min(6, limit / Math.max(width, height))
+    canvas.width = Math.min(limit, Math.ceil(width * scale))
+    canvas.height = Math.min(limit, Math.ceil(height * scale))
     const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) return
     ctx.fillStyle = '#fff'
@@ -100,14 +103,10 @@ export async function visualEvidence(
     }
     for (const quality of [0.9, 0.74]) {
       signal.throwIfAborted()
-      const img = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality))
-      if (!img || img.type !== 'image/jpeg') return
-      if (img.size <= 1500000) {
-        const bytes = new Uint8Array(await img.arrayBuffer())
-        signal.throwIfAborted()
-        if (!book.stopped) return bytes
-        return
-      }
+      const img = await new Promise<Blob | null>((done) => canvas.toBlob(done, format, quality))
+      signal.throwIfAborted()
+      if (book.stopped || !img || img.type !== format) return
+      if (format === 'image/png' || img.size <= 1500000) return img
     }
   } catch {
     signal.throwIfAborted()
@@ -115,4 +114,20 @@ export async function visualEvidence(
   } finally {
     canvas.width = canvas.height = 0
   }
+}
+
+export async function visualEvidence(book: Paper, to: Place, signal: AbortSignal) {
+  const image = await renderVisual(book, to, signal, 'image/jpeg')
+  if (!image) return
+  const bytes = new Uint8Array(await image.arrayBuffer())
+  signal.throwIfAborted()
+  if (!book.stopped) return bytes
+}
+
+export async function regionClipboardImage(book: Paper, to: Place): Promise<Blob> {
+  if (to.kind === 'region') {
+    const image = await renderVisual(book, to, new AbortController().signal, 'image/png')
+    if (image) return image
+  }
+  throw Error('Couldn’t render the selected area for copying.')
 }

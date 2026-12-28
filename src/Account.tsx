@@ -103,8 +103,9 @@ export function AccountDialog({ state, close, auto, setAuto }: Props) {
             <p>
               PaperPane includes Codex and uses your ChatGPT plan. OpenAI receives your question or
               selection, relevant text and images and, for follow-ups, earlier answers. PaperPane can
-              look up papers by title. If the papers don’t explain a term, it can search the web for the
-              concept and visit relevant sources. You can turn off web lookup in the document title menu.
+              look up papers by title and search the web for unfamiliar terms. Selecting an author can
+              send their name and field to web search. Turn off web lookup in the document title menu to
+              keep explanations within papers.
             </p>
           </>
         )}

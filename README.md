@@ -18,7 +18,7 @@ The first time you open PaperPane, you’ll see a short interactive paper with i
 2. Click **Equation (1)** to see the calculation, then **Appendix A** to check what counts as a mistake. Click a heading in the sidebar to fold it away.
 3. Follow **Vaswani et al. (2017)** to read the cited paper alongside the guide. You can follow citations in that PDF too.
 
-To try your own paper, drop it on the window or press **⌘O**. Drag down either page margin to keep part of a page exactly as it appears in the PDF. PaperPane remembers your place and sidebar and reloads the main PDF when you rebuild it.
+To try your own paper, drop it on the window or press **⌘O**. Select text or drag in either margin to open the same menu. Choose **Add to sidebar** after a margin drag to keep the original PDF layout. PaperPane remembers your place and sidebar and reloads the main PDF when you rebuild it.
 
 ![PaperPane showing a paper on the left and a question, a chart and a table from other pages on the right](docs/alongside.png)
 
@@ -36,7 +36,7 @@ PaperPane follows your Mac’s appearance. In dark mode, printed pages turn deep
 
 Choose **Sign in with ChatGPT** at the bottom of the sidebar to enable questions and explanations. PaperPane includes Codex and uses your own ChatGPT plan. You don’t need a separate installation or an API key.
 
-Select a term, equation or value for an explanation. If the authors give a setting without explaining it, PaperPane can follow the citation and show you the relevant passage in the original paper. If the papers still leave a term unexplained, PaperPane searches the web for the concept and links to the pages it used.
+Select an author’s name to look up their research, or a term, equation or value for an explanation. If the authors give a setting without explaining it, PaperPane can follow the citation and show you the relevant passage in the original paper. If the papers still leave a term unexplained, PaperPane searches the web for the concept and links to the pages it used.
 
 Press **⌘K** to ask a question. With the guide open, try _How many mistakes did the new method make?_ Then ask _If it made twice as many, how would that compare with the old method?_ You can check the answer against the original pages in the sidebar.
 
@@ -44,7 +44,7 @@ Press **⌘K** to ask a question. With the guide open, try _How many mistakes di
 
 You can read, annotate and export local PDFs offline. PaperPane stores private notes on this Mac. If you choose to share new notes, it saves a separate file beside the document. Anyone with access to that folder can read it. PaperPane keeps the notebook out of its AI requests. Opening a citation or following one during an explanation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, Terra can search for a copy using the published title. You can also attach a PDF yourself.
 
-When you use AI, OpenAI receives your question or selection and relevant evidence, which may include text, figures and earlier answers. **Automatic explanations and web lookup are on by default after sign-in.** For a missing definition, a separate search can receive a short topic such as _linear learning rate warmup_. PaperPane visits the results to check their contents. You can disable automatic explanations before signing in. The document title menu also lets you turn off web lookup separately. See [data and account settings](docs/reading.md#model-use-and-limits) before working with sensitive papers.
+When you use AI, OpenAI receives your question or selection and relevant evidence, which may include text, figures and earlier answers. **Automatic explanations and web lookup are on by default after sign-in.** A web search can receive a selected author’s name and research field, or a short topic such as _linear learning rate warmup_. PaperPane visits the results to check their contents. You can disable automatic explanations before signing in. The document title menu also lets you turn off web lookup separately. See [data and account settings](docs/reading.md#model-use-and-limits) before working with sensitive papers.
 
 ## More information
 

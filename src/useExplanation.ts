@@ -33,6 +33,7 @@ export function useExplanation(
       at.page,
       at.y,
       at.boxes?.[0]?.x,
+      at.key ?? at.regions,
       quote,
       follow,
       web,
@@ -44,14 +45,16 @@ export function useExplanation(
     }
     const controller = new AbortController()
     const base: Research = {
-      question: 'What does “' + shorten(quote, 86) + '” mean here?',
+      question: quote
+        ? 'What does “' + shorten(quote, 86) + '” mean here?'
+        : 'What does the selected part of the page show, and what does it mean here?',
       selected: quote.slice(0, 2400),
       explain: true,
       anchor: at,
       follow,
       web,
       status: 'working',
-      progress: 'Reading this passage…',
+      progress: quote ? 'Reading this passage…' : 'Reading the selected area…',
       mainId: book.id,
       findings: [],
       evidence: [],

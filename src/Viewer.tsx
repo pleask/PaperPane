@@ -3,6 +3,7 @@ import {
   memo,
   useEffect,
   useLayoutEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -20,12 +21,21 @@ import { clipBounds, clipLabel } from './clips.ts'
 import { directPaper } from './references.ts'
 import { Paper } from './paper.ts'
 import { AlertCircle } from 'lucide-react'
+import { regionQuote } from './cardEvidence.ts'
 import { MarginSelect } from './MarginSelect.tsx'
 
 export type Anchor = Pos & { span: number }
 export type Target = { book: Paper; to: Place; excerpt: string }
 export type Hover = Target & { bounds: DOMRect }
-export type Selected = { book: Paper; at: Place; quote: string; bounds: DOMRect }
+export type Selected = {
+  book: Paper
+  at: Place
+  quote: string
+  bounds: DOMRect
+  // A document can also be open in the sidebar. Paint a margin selection
+  // only in the viewer where the drag began.
+  viewer?: { id: string; top: number; left: number }
+}
 export type ViewHandle = {
   jump: (to: Pos) => void
   current: () => Anchor
@@ -331,12 +341,14 @@ export type ViewerProps = Events & {
   ref?: Ref<ViewHandle>
   highlight?: Place
   highlights?: Map<number, Jump[]>
+  selection?: Selected
   side?: boolean
   version: number
   full?: boolean
 }
 export function Viewer(props: ViewerProps) {
   const { book, zoom, initial, highlight, side, version, ref } = props
+  const viewer = useId()
   const events = useRef(props)
   events.current = props
   const scroll = useRef<HTMLDivElement>(null)
@@ -505,9 +517,15 @@ export function Viewer(props: ViewerProps) {
       ref={scroll}
       tabIndex={0}
       aria-label={side ? 'Reference pages' : 'Paper pages'}
-      onScroll={() => {
+      onScroll={(e) => {
         update()
         events.current.hover()
+        // Auto-scroll sets scrollTop during the drag, but its final event
+        // can arrive after pointerup. Dismiss only when the viewport moves.
+        const origin = events.current.selection?.viewer
+        const { scrollTop, scrollLeft } = e.currentTarget
+        if (origin && (origin.id !== viewer || (scrollTop === origin.top && scrollLeft === origin.left)))
+          return
         events.current.select()
       }}
       onMouseUp={selected}
@@ -547,8 +565,15 @@ export function Viewer(props: ViewerProps) {
               events.current.hover()
               events.current.select()
             }}
-            onPick={(to, excerpt) =>
-              events.current.follow({ to, excerpt, rect: to.regions![0].rect }, false, false)
+            selected={props.selection?.viewer?.id === viewer ? props.selection.at : undefined}
+            onPick={(at, bounds) =>
+              events.current.select({
+                book,
+                at,
+                quote: regionQuote(book.sheets, at),
+                bounds,
+                viewer: { id: viewer, top: scroll.current!.scrollTop, left: scroll.current!.scrollLeft },
+              })
             }
           />
         </div>

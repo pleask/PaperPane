@@ -1,4 +1,4 @@
-import { clamp, joinText, loc, terms, type Place, type Rect, type Row } from './core.ts'
+import { clamp, joinText, loc, terms, type Place, type Rect, type Row, type Sheet } from './core.ts'
 import { printedLabel } from './clipGeometry.ts'
 import { labels, nearbyMention, objectExcerpt, refsFor, type Evidence } from './evidence.ts'
 import { sectionAt, sectionDestination, sectionSlices, type SectionSlice } from './sections.ts'
@@ -68,21 +68,26 @@ function focusText(text: string, query: string) {
   return window.slice(left, right) || window
 }
 
-function regionItem(book: Paper, to: Place, query: string): Evidence | undefined {
+// Only quote text inside the selected bands. A chart with no text layer
+// is still a valid region, but its title in the UI isn't a quotation.
+export function regionQuote(sheets: Sheet[], to: Place): string {
+  const parts = regionParts({ sheets }, to)
+  if (!parts) return ''
+  return parts
+    .map(({ page, rect }) => joinText(sheets[page].rows.filter((r) => inside(r, rect))))
+    .filter(Boolean)
+    .join('\n')
+}
+
+export function regionItem(book: Paper, to: Place, query: string): Evidence | undefined {
   const parts = regionParts(book, to)
   if (!parts) return
   const refs = new Map<string, Place>()
-  const lines: string[] = []
   for (const { page, rect } of parts) {
-    const sheet = book.sheets[page]
-    const rows = sheet.rows.filter((r) => inside(r, rect))
-    for (const l of sheet.links)
+    for (const l of book.sheets[page].links)
       if (l.to?.kind === 'citation' && inside(l.rect, rect)) refs.set(loc(l.to), l.to)
-    if (rows.length) lines.push(joinText(rows))
   }
-  // A scanned plot has no selectable text. Keep the original coordinates and
-  // the printed page label so visualEvidence can still supply the selected ink.
-  const text = lines.join('\n') || to.label
+  const text = regionQuote(book.sheets, to) || to.label
   return { to, text: focusText(text, query), section: sectionAt(book, to), refs: [...refs.values()] }
 }
 

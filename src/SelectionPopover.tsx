@@ -19,6 +19,7 @@ import type { Pick } from './side.tsx'
 import type { Research } from './researchTypes.ts'
 import { clamp, sourceExcerpt } from './core.ts'
 import { mod, native } from './platform.ts'
+import { regionClipboardImage } from './visualEvidence.ts'
 import { ClipView } from './ClipView.tsx'
 import './selection.css'
 
@@ -195,14 +196,32 @@ export function SelectionPopover({
   selected.current = selection
   const state = panel ? study?.status || 'waiting' : 'idle'
   const pending = state === 'waiting' || state === 'working'
+  const region = selection.at.kind === 'region'
+  const imageOnly = region && !selection.quote
   async function copy() {
     try {
-      await navigator.clipboard.writeText(selection.quote)
+      if (imageOnly) {
+        const image = regionClipboardImage(selection.book, selection.at)
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })])
+      } else await navigator.clipboard.writeText(selection.quote)
       if (anchor.current && selected.current === selection) close()
     } catch {
       setCopyError(selection)
     }
   }
+  useLayoutEffect(() => {
+    if (!region) return
+    // Unlike a browser text selection, the selected bands have no DOM Range.
+    function copySelection(e: KeyboardEvent) {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'c' || e.shiftKey || e.altKey) return
+      if (window.getSelection()?.toString() || document.querySelector('dialog[open]')) return
+      if ((e.target as Element)?.closest?.('input,textarea,[contenteditable=true]')) return
+      e.preventDefault()
+      if (!e.repeat) void copy()
+    }
+    document.addEventListener('keydown', copySelection)
+    return () => document.removeEventListener('keydown', copySelection)
+  }, [selection])
   return (
     <div
       ref={anchor}
@@ -215,7 +234,14 @@ export function SelectionPopover({
       }}
     >
       <div className="selection-toolbar">
-        <button onClick={add} title="Save just the selected text in the sidebar">
+        <button
+          onClick={add}
+          title={
+            region
+              ? 'Keep the original PDF strip in the sidebar'
+              : 'Save just the selected text in the sidebar'
+          }
+        >
           <Plus size={15} />
           Add to sidebar
         </button>
@@ -238,8 +264,12 @@ export function SelectionPopover({
             Ask
           </button>
         )}
-        <button onClick={copy} title="Copy selection" aria-label="Copy selection">
-          {copyError === selection ? 'Use ' + mod + 'C' : <Copy size={14} />}
+        <button
+          onClick={copy}
+          title={imageOnly ? 'Copy selection as an image' : 'Copy selection'}
+          aria-label="Copy selection"
+        >
+          {copyError === selection ? region ? 'Retry copy' : 'Use ' + mod + 'C' : <Copy size={14} />}
         </button>
         {panel && (
           <button

@@ -42,6 +42,24 @@ async function mark(text, number = 1) {
   }, text)
   await popup.waitFor()
 }
+async function markLines() {
+  const centre = async (text) => {
+    const row = main.locator('[data-page="1"] .textLayer span').filter({ hasText: text }).first()
+    const b = await row.boundingBox()
+    assert.ok(b)
+    return b.y + b.height / 2
+  }
+  const margin = await main
+    .locator('.margin-handle[data-page-index="0"][data-edge="left"]')
+    .boundingBox()
+  assert.ok(margin)
+  const x = margin.x + margin.width / 2
+  await page.mouse.move(x, await centre('to compare the figure'))
+  await page.mouse.down()
+  await page.mouse.move(x, await centre('Alongside starts empty'), { steps: 5 })
+  await page.mouse.up()
+  await popup.waitFor()
+}
 async function pending(text, number = 1) {
   await page.waitForFunction(() => window.fixture.queue.length > 0)
   const task = await page.evaluate(() => window.fixture.queue[0])
@@ -171,6 +189,32 @@ try {
   await action('Pin explanation').click()
   assert.equal(await answer.count(), 1)
   assert.equal((await calls()).length, 3)
+
+  // A margin selection should start the same transient explanation as a
+  // text selection. Its excerpt covers the selected lines, not the whole page.
+  await markLines()
+  await page.waitForFunction(() => window.fixture.queue.length > 0)
+  const lines = await page.evaluate(() => window.fixture.queue[0])
+  assert.match(lines.selected, /to compare the figure[\s\S]*Alongside starts empty/)
+  assert.doesNotMatch(lines.selected, /Half as many mistakes|The old method gets/)
+  assert.equal(lines.explain, true)
+  assert.equal(lines.first.source, 'main')
+  assert.equal(lines.first.page, 1)
+  assert.match(lines.first.text, /to compare the figure/)
+  assert.equal(await cards.count(), 1)
+  const lineExplanation = 'Accuracy rose by ten percentage points while the error rate halved.'
+  await finish(lineExplanation)
+  await popup.getByText(lineExplanation, { exact: true }).waitFor()
+  await action('Pin explanation').click()
+  await popup.waitFor({ state: 'hidden' })
+  const pinned = answer.filter({ hasText: lineExplanation })
+  await pinned.waitFor()
+  assert.equal(await cards.count(), 2)
+  assert.equal(await pinned.locator('.answer-context blockquote').first().textContent(), lines.selected)
+  await pinned.locator('.stack-remove').click()
+  assert.equal(await cards.count(), 1)
+  assert.equal(await scroll(), origin)
+
   await page.locator('.titlebutton').click()
   assert.equal(await preference.getAttribute('aria-checked'), 'true')
   await preference.click()
@@ -241,6 +285,27 @@ try {
   await finish('Answer about the selected figure')
   await cards.last().getByText('Answer about the selected figure').waitFor()
   assert.equal(await scroll(), origin)
+  // In manual mode, Ask keeps an existing draft and attaches the same
+  // passage that the automatic explanation received before the reload.
+  const draft = 'How did the error rate change?'
+  await question.fill(draft)
+  await markLines()
+  assert.equal(await popup.getAttribute('data-status'), 'idle')
+  await action('Ask').click()
+  await popup.waitFor({ state: 'hidden' })
+  await composer.locator('blockquote').waitFor()
+  assert.equal(await composer.locator('blockquote').textContent(), lines.selected)
+  assert.equal(await question.inputValue(), draft)
+  await question.press('Enter')
+  await page.waitForFunction(() => window.fixture.queue.length > 0)
+  const lineQuestion = await page.evaluate(() => window.fixture.queue[0])
+  assert.ok(!lineQuestion.explain)
+  assert.equal(lineQuestion.selected, lines.selected)
+  assert.equal(await composer.locator('blockquote').count(), 0)
+  await finish('The error rate fell from 20% to 10%.')
+  await cards.last().getByText('The error rate fell from 20% to 10%.').waitFor()
+  assert.equal(await scroll(), origin)
+
   // A plain term in the appendix occurs in visual captions elsewhere.
   // A direct request for Table 1 on the same page should still show it.
   await main.evaluate((el) => {
@@ -266,7 +331,7 @@ try {
   assert.deepEqual(externalRequests, [])
   assert.deepEqual(errors, [])
   console.log(
-    'Selection explanations, cancellation, cached pinning, preferences, raw clips and manual retry passed',
+    'Text and margin explanations, Ask, cancellation, cached pinning, preferences, raw clips and manual retry passed',
   )
 } catch (error) {
   await snap('selection-failed')

@@ -13,6 +13,7 @@ const { createReader } = require('./terra-session.cjs')
 const reader = createReader()
 const { findPaper } = require('./find-paper.cjs')
 const { searchConcept } = require('./web-source.cjs')
+const { searchAuthor } = require('./author-source.cjs')
 const searches = new Map()
 const { resolvePaper, resolveTitle } = require('./arxiv.cjs')
 const root = path.resolve(__dirname, '../dist')
@@ -293,6 +294,16 @@ async function search(token, run) {
   if (file?.publisherDOI || file?.limit) return file
   return read(remember(file).id)
 }
+handle('search-author', (author, token, publicationsOnly) => {
+  requireAccount()
+  return withLookup(token, (signal, status) =>
+    searchAuthor(
+      { name: author?.name, field: author?.field, publicationsOnly: publicationsOnly === true },
+      signal,
+      status,
+    ),
+  )
+})
 handle('search-concept', (concept, token) => {
   requireAccount()
   return withLookup(token, (signal, status) =>

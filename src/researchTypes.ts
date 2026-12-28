@@ -1,5 +1,6 @@
 import type { Place } from './core.ts'
 
+export type AuthorLookup = { name: string; field: string }
 export type WebSource = { url: string; title: string; host: string; text: string }
 export type EvidenceItem = {
   web?: string
@@ -96,6 +97,8 @@ export type Plan = {
   webConcept?: string
 }
 export type AnswerInput = ReadingContext & {
+  allowAuthor?: boolean
+  author?: AuthorLookup
   nearby?: PlanSource[]
   explain?: boolean
   question: string
@@ -106,6 +109,10 @@ export type AnswerInput = ReadingContext & {
   visuals: { id: string; data: Uint8Array }[]
 }
 export type Answer = {
+  // An explicit null is an unresolved author. Other explanations omit this field.
+  author?: AuthorLookup | null
+  // A profile lacked evidence. Explicitly ambiguous names never request another search.
+  retryAuthor?: boolean
   summary: string
   findings: Finding[]
   limitation: string

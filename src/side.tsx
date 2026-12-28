@@ -41,6 +41,7 @@ export function CardView({
   external,
   replace,
   select,
+  selection,
   retry,
   stop,
 }: {
@@ -59,6 +60,7 @@ export function CardView({
   external: (url: string) => void
   replace?: () => void
   select: (s?: Selected) => void
+  selection?: Selected
   retry: () => void
   stop: () => void
 }) {
@@ -257,6 +259,7 @@ export function CardView({
                     page(at.page)
                   }}
                   select={select}
+                  selection={selection}
                   follow={(l) => {
                     if (l.url) external(l.url)
                     else if (l.to) pick(book, l.to, l.excerpt)

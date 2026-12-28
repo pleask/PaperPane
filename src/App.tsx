@@ -687,11 +687,11 @@ function Desk({
         card={current(c)}
         book={b}
         highlights={highlights.get(b.id)}
-        {...{ version, pick, record, hover, external, select }}
+        {...{ version, pick, record, hover, external, select, selection }}
         annotate={(page) => {
           const at = current(c).at
           const anchor = c.to.kind === 'page' ? pageNote(at.page === page ? at : { page, y: 0 }) : c.to
-          nb.begin(b, anchor, anchor.kind === 'passage' ? c.excerpt : '')
+          nb.begin(b, anchor, anchor.kind === 'passage' || anchor.kind === 'region' ? c.excerpt : '')
         }}
         promote={() => showMain(c)}
         close={() => {
@@ -840,14 +840,14 @@ function Desk({
                     <span>Look up terms in other papers</span>
                     {lookUpTerms && <Check />}
                   </button>
-                  {native?.searchConcept && (
+                  {(native?.searchConcept || native?.searchAuthor) && (
                     <button
                       role="menuitemcheckbox"
                       aria-checked={lookUpTerms && lookUpWeb}
                       disabled={!lookUpTerms}
                       title={
                         lookUpTerms
-                          ? 'If the papers don’t explain the term, search the web for a short public concept'
+                          ? 'Search the web for a selected author’s name and field or for a term the papers don’t explain'
                           : 'Enable paper lookup to use web sources'
                       }
                       onClick={() => {
@@ -943,6 +943,7 @@ function Desk({
               active={active ?? (show && selected ? loc(selected) : undefined)}
               highlight={marker}
               highlights={highlights.get(book.id)}
+              selection={selection}
               onPos={(a) => {
                 latest.current = a
                 clearTimeout(moveTimer.current)

@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { named, pagePlace } from '../src/core.ts'
-import { cardEvidence } from '../src/cardEvidence.ts'
-import { visualEvidence } from '../src/visualEvidence.ts'
+import { cardEvidence, regionQuote } from '../src/cardEvidence.ts'
+import { visualEvidence, regionClipboardImage } from '../src/visualEvidence.ts'
 import { regionBetween } from '../src/lineRange.ts'
 
 const line = (text, y, x = 0.1, w = 0.7) => ({ text, x, y, w, h: 0.012 })
@@ -118,6 +118,8 @@ test('two-page margin clips retain both exact crops, without leaking neighbourin
   const [e] = cardEvidence(book, pinned(to), '', 1)
   assert.equal(e.to, to)
   assert.equal(e.text, 'First fragment\nSecond fragment')
+  assert.equal(regionQuote(book.sheets, to), e.text)
+  assert.equal(regionQuote(book.sheets, { ...to, regions: [] }), '')
   assert.deepEqual(e.refs, [ref])
   assert.deepEqual(cardEvidence(book, pinned({ ...to, regions: [] }), '', 1), [])
   assert.deepEqual(
@@ -225,7 +227,12 @@ test('an image-only selection renders just its two bands in order, separated by 
   globalThis.document = {
     createElement: () => {
       const c = createCanvas(1, 1)
-      c.toBlob = (done, mime, q) => done(new Blob([c.toBuffer('image/jpeg', 100 * q)], { type: mime }))
+      c.toBlob = (done, mime, q) =>
+        done(
+          new Blob([mime === 'image/png' ? c.toBuffer(mime) : c.toBuffer(mime, 100 * q)], {
+            type: mime,
+          }),
+        )
       return c
     },
   }
@@ -256,6 +263,7 @@ test('an image-only selection renders just its two bands in order, separated by 
   const [e] = cardEvidence(book, pinned(between(0, 0.8, 1, 0.2)), 'Read this chart', 1)
   assert.equal(e.to.kind, 'region')
   assert.equal(e.text, e.to.label)
+  assert.equal(regionQuote(book.sheets, e.to), '')
   const bytes = await visualEvidence(book, e.to, new AbortController().signal)
   assert.ok(bytes instanceof Uint8Array)
   assert.deepEqual(calls, [1, 2])
@@ -271,6 +279,15 @@ test('an image-only selection renders just its two bands in order, separated by 
   assert.ok(pixel(600)[2] > 240)
   for (let y = 1; y < 819; y += 10)
     assert.ok(pixel(y)[0] < 70 || pixel(y)[1] > 200, 'no red ink from outside the selected bands')
+  const clipboard = await regionClipboardImage(book, e.to)
+  assert.equal(clipboard.type, 'image/png')
+  const data = Buffer.from(await clipboard.arrayBuffer())
+  assert.equal(data.toString('ascii', 1, 4), 'PNG')
+  const png = await loadImage(data)
+  assert.equal(png.width, 3200)
+  assert.equal(png.height, Math.ceil((3200 * 328) / 600))
+  assert.deepEqual(calls, [1, 2, 1, 2])
+  await assert.rejects(regionClipboardImage(book, { ...e.to, regions: [] }), /copying/)
   await assert.rejects(visualEvidence(book, e.to, AbortSignal.abort()), { name: 'AbortError' })
   assert.equal(
     await visualEvidence(book, { ...e.to, regions: [] }, new AbortController().signal),
@@ -324,4 +341,100 @@ test('an unmeasured text viewport ends at the current page', () => {
     cardEvidence(b, c, 'Next page', 2).map((item) => item.text),
     ['Last paragraph.'],
   )
+})
+
+test('Explain and Ask attach the selected crop first, including image-only strips in a second PDF', async (t) => {
+  const requests = []
+  const previousWindow = globalThis.window
+  const previousDocument = globalThis.document
+  globalThis.window = {
+    paperPane: {
+      mac: true,
+      answerResearch: async (input) => {
+        requests.push(input)
+        return {
+          findings: [{ heading: '', answer: 'Response', evidence: [input.evidence[0].id] }],
+          summary: '',
+          limitation: '',
+        }
+      },
+    },
+  }
+  globalThis.document = {
+    createElement: () => {
+      const c = createCanvas(1, 1)
+      c.toBlob = (done, mime) => done(new Blob([c.toBuffer(mime)], { type: mime }))
+      return c
+    },
+  }
+  t.after(() => {
+    if (previousWindow) globalThis.window = previousWindow
+    else delete globalThis.window
+    if (previousDocument) globalThis.document = previousDocument
+    else delete globalThis.document
+  })
+  const { investigate } = await import('../src/research.ts')
+  const pdf = {
+    getPage: async () => ({
+      getViewport: ({ scale }) => ({ width: 200 * scale, height: 300 * scale }),
+      render: () => ({ promise: Promise.resolve(), cancel() {} }),
+    }),
+  }
+  const main = {
+    ...paper(
+      [page([line('Figure 2. Unrelated plot', 0.2), line('See Figure 2 for context.', 0.53)])],
+      [named('figure.2', 0, 0.2)],
+    ),
+    pdf,
+    title: 'Study',
+    name: 'study.pdf',
+    outline: [],
+  }
+  const other = {
+    ...paper([page([line('Text outside the selected area.', 0.16)])]),
+    id: 'other',
+    title: 'Original source',
+    name: 'original.pdf',
+    pdf,
+    outline: [],
+  }
+  const run = async (focus, anchor, explain) => {
+    const study = {
+      mainId: main.id,
+      anchorBookId: focus.id,
+      selected: regionQuote(focus.sheets, anchor),
+      question: explain ? 'What does this area show?' : 'How does this compare with Figure 2?',
+      anchor,
+      explain,
+      follow: false,
+    }
+    await investigate(main, study, {
+      books: new Map([
+        [main.id, main],
+        [other.id, other],
+      ]),
+      indexed: async () => {},
+      report: () => {},
+      signal: new AbortController().signal,
+      sidebar: [pinned(between(0, 0.16, 0, 0.24))],
+    })
+    const input = requests.at(-1)
+    assert.equal(input.visuals[0].id, input.evidence[0].id)
+    assert.match(input.evidence[0].label, /Selected area/)
+    return input
+  }
+  const selected = between(0, 0.5, 0, 0.6)
+  const text = await run(main, selected, true)
+  assert.equal(text.selected, 'See Figure 2 for context.')
+  assert.equal(text.evidence[0].text, text.selected)
+  assert.equal(text.visuals.length, 1)
+  const image = await run(other, selected, false)
+  assert.equal(image.evidence[0].source, image.documents.find((d) => d.title === other.title).id)
+  assert.equal(image.selected, '')
+  const graphic = await run(main, between(0, 0.7, 0, 0.82), true)
+  assert.equal(graphic.evidence.length, 1)
+  assert.equal(graphic.selected, '')
+  main.pdf = undefined
+  await assert.rejects(run(main, between(0, 0.7, 0, 0.82), true), /read the selected area/)
+  assert.equal(requests.length, 3)
 })

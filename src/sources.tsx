@@ -24,6 +24,7 @@ export function AskComposer({
   const [follow, setFollow] = useState(true)
   const note = useId()
   const selected = context?.quote.slice(0, 2400)
+  const caption = selected || context?.at.label
   const source = context?.book ?? book
   const hint =
     'Terra uses your ChatGPT plan to read your question, earlier answers and relevant excerpts or images from the main PDF and sidebar. ' +
@@ -54,7 +55,7 @@ export function AskComposer({
               <strong>
                 {context.book === book ? 'Selection' : source.title} · p. {context.at.page + 1}
               </strong>
-              <blockquote title={selected}>{selected}</blockquote>
+              <blockquote title={caption}>{caption}</blockquote>
             </div>
             <button
               type="button"
@@ -77,8 +78,10 @@ export function AskComposer({
             aria-describedby={note}
             aria-keyshortcuts="Meta+K Control+K"
             placeholder={
-              selected
-                ? 'Ask about this passage…'
+              context
+                ? selected
+                  ? 'Ask about this passage…'
+                  : 'Ask about this selection…'
                 : hasConversation
                   ? 'Ask a follow-up or a new question…'
                   : 'Ask about this paper…'

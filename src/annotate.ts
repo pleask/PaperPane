@@ -1,5 +1,5 @@
 import { clamp, type Rect } from './core.ts'
-import type { Note } from './notes.ts'
+import { notePages, type Note } from './notes.ts'
 import type { Paper } from './paper.ts'
 
 type Point = [number, number]
@@ -57,7 +57,7 @@ export function pageAnnotations(notes: Note[], view: View) {
     }
     const xs = points.map((p) => p[0]),
       ys = points.map((p) => p[1])
-    const label = ['page', 'passage'].includes(to.kind) ? '' : to.label
+    const label = ['page', 'passage', 'region'].includes(to.kind) ? '' : to.label
     marks.push({
       page: to.page,
       id: n.origin ? n.id.split('/').at(-1)! : n.id,
@@ -73,21 +73,29 @@ export function pageAnnotations(notes: Note[], view: View) {
   return marks
 }
 
-// Offload PDF parsing and serialisation. The renderer still has the original
-// document open, so editing can continue while an export is being prepared.
-export async function annotatedCopy(book: Paper, notes: Note[]) {
+export async function documentAnnotations(book: Paper, notes: Note[]) {
   const byPage = new Map<number, Note[]>()
   for (const n of notes) {
     if (n.deleted || n.source !== book.id) continue
-    const group = byPage.get(n.to.page) ?? []
-    group.push(n)
-    byPage.set(n.to.page, group)
+    for (const to of notePages(n.to)) {
+      if (to.page < 0 || to.page >= book.pdf.numPages) continue
+      const group = byPage.get(to.page) ?? []
+      group.push(to === n.to ? n : { ...n, to })
+      byPage.set(to.page, group)
+    }
   }
   const marks: Annotation[] = []
   for (const [n, items] of byPage) {
     const page = await book.pdf.getPage(n + 1)
     marks.push(...pageAnnotations(items, page.getViewport({ scale: 1 })))
   }
+  return marks
+}
+
+// Offload PDF parsing and serialisation. The renderer still has the original
+// document open, so editing can continue while an export is being prepared.
+export async function annotatedCopy(book: Paper, notes: Note[]) {
+  const marks = await documentAnnotations(book, notes)
   if (!marks.length) throw Error('No notes on this PDF')
   const bytes = await book.pdf.getData()
   const worker = new Worker(new URL('./annotate.worker.ts', import.meta.url), { type: 'module' })

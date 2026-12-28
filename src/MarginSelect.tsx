@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, type PointerEvent, type RefObject } from 'react'
-import { Plus } from 'lucide-react'
+import { ScanLine } from 'lucide-react'
 import { clamp, type Place, type Row } from './core.ts'
 import { edgeAt, lineBands, regionBetween, type Edge, type Side } from './lineRange.ts'
 import type { Paper } from './paper.ts'
@@ -14,7 +14,8 @@ type Props = {
   side?: boolean
   range: number[]
   onStart: () => void
-  onPick: (to: Place, excerpt: string) => void
+  selected?: Place
+  onPick: (to: Place, bounds: DOMRect) => void
 }
 type Drag = { id: number; start: Edge; side: Side; at: number; clientY: number }
 type Preview = { from: Edge; to: Edge; side: Side; dragging: boolean }
@@ -83,6 +84,7 @@ export function MarginSelect({
   range,
   onPick,
   onStart,
+  selected,
 }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const drag = useRef<Drag | undefined>(undefined)
@@ -195,7 +197,7 @@ export function MarginSelect({
       if (e.pointerId !== d.id) return
       d.clientY = e.clientY
       update(d)
-    } else if (e.isPrimary && !e.buttons && e.pointerType !== 'touch') {
+    } else if (!selected && e.isPrimary && !e.buttons && e.pointerType !== 'touch') {
       const side = (e.target as HTMLElement).dataset.edge as Side
       if (!side) return
       const hit = locate(e.clientY, side)
@@ -214,17 +216,32 @@ export function MarginSelect({
     if (drag.current?.id !== e.pointerId) return
     const clip = regionBetween(drag.current.start, locate(e.clientY, drag.current.side))
     stop()
-    if (clip) onPick(clip, '')
+    const port = scroll.current?.getBoundingClientRect()
+    const area = root.current?.getBoundingClientRect()
+    if (!clip?.regions?.length || !port || !area) return
+    // Anchor to the visible portion, even after auto-scrolling the start of a
+    // long drag off screen. Keep the uncropped PDF coordinates on the Place.
+    const first = clip.regions[0]
+    const last = clip.regions.at(-1)!
+    const start = pages[first.page]
+    const end = pages[last.page]
+    const top = Math.max(port.top, area.top + start.top + start.height * first.rect.y)
+    const bottom = Math.min(port.bottom, area.top + end.top + end.height * (last.rect.y + last.rect.h))
+    const left = Math.max(port.left, area.left)
+    const right = Math.min(port.right, area.right)
+    onPick(clip, new DOMRect(left, top, right - left, Math.max(0, bottom - top)))
   }
 
-  const clip = preview && regionBetween(preview.from, preview.to)
+  const clip = selected ?? (preview && regionBetween(preview.from, preview.to))
   const target = preview?.to
   return (
     <div
       ref={root}
-      className={'margin-select' + (preview?.dragging ? ' dragging' : '')}
+      className={'margin-select' + (preview?.dragging ? ' dragging' : selected ? ' selected' : '')}
       onPointerMove={move}
       onPointerUp={finish}
+      // The compatibility mouseup must not also run the viewer’s text selection handler.
+      onMouseUp={(e) => e.stopPropagation()}
       onPointerCancel={stop}
       onLostPointerCapture={stop}
       onPointerLeave={() => {
@@ -242,7 +259,7 @@ export function MarginSelect({
             data-edge={edge}
             key={n + '-' + edge}
             style={{ top, height, [edge]: -outside, width: outside + inside[edge] }}
-            title="Drag in the margin to add these lines to the sidebar"
+            title="Click to select a line or drag to select several lines"
             onPointerDown={(e) => start(e, edge)}
           />
         ))
@@ -270,7 +287,7 @@ export function MarginSelect({
             [preview.side]: -Math.min(8, outside / 2),
           }}
         >
-          <Plus size={13} strokeWidth={2.2} />
+          <ScanLine size={13} strokeWidth={2.2} />
         </span>
       )}
     </div>

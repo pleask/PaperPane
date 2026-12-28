@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PDFDocument, PDFName, degrees } from 'pdf-lib'
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { pageAnnotations } from '../src/annotate.ts'
+import { documentAnnotations, pageAnnotations } from '../src/annotate.ts'
 import { appendAnnotations } from '../src/pdfNotes.ts'
 
 test('export preserves links, cropped pages, rotation and multi-line highlight comments', async () => {
@@ -77,6 +77,72 @@ test('export preserves links, cropped pages, rotation and multi-line highlight c
     }
   } finally {
     await before.loadingTask.destroy()
+  }
+})
+test('one margin note exports the selected band on each page using that page’s viewport', async () => {
+  const input = await PDFDocument.create()
+  input.addPage([500, 700])
+  input.addPage([560, 600]).setRotation(degrees(90))
+  const original = await input.save()
+  const pdf = await getDocument({ data: original.slice(), verbosity: 0 }).promise
+  const note = {
+    id: crypto.randomUUID(),
+    source: 'test',
+    text: 'Check these results',
+    quote: 'Two pages',
+    colour: 'Sage',
+    to: {
+      kind: 'region',
+      page: 0,
+      y: 0.8,
+      label: 'Pages 1–2',
+      regions: [
+        { page: 0, rect: { x: 0, y: 0.8, w: 1, h: 0.2 } },
+        { page: 1, rect: { x: 0, y: 0, w: 1, h: 0.25 } },
+      ],
+    },
+  }
+  const saved = structuredClone(note)
+  try {
+    const marks = await documentAnnotations({ id: 'test', pdf }, [
+      note,
+      { ...note, deleted: 1 },
+      { ...note, source: 'different' },
+    ])
+    assert.deepEqual(note, saved)
+    assert.deepEqual(
+      marks.map((m) => m.page),
+      [0, 1],
+    )
+    const exported = await getDocument({ data: await appendAnnotations(original, marks), verbosity: 0 })
+      .promise
+    try {
+      for (const { page, rect } of note.to.regions) {
+        const target = await exported.getPage(page + 1)
+        const view = target.getViewport({ scale: 1 })
+        const annotations = await target.getAnnotations()
+        assert.equal(annotations.length, 1)
+        const mark = annotations[0]
+        assert.equal(mark.subtype, 'Highlight')
+        assert.equal(mark.contentsObj.str, note.text)
+        assert.equal(mark.quadPoints.length, 8)
+        const corners = [
+          view.convertToViewportPoint(...mark.rect.slice(0, 2)),
+          view.convertToViewportPoint(...mark.rect.slice(2)),
+        ]
+        assert.deepEqual(
+          corners.map(([x]) => x).sort((a, b) => a - b),
+          [0, view.width],
+        )
+        const [y1, y2] = corners.map(([, y]) => y / view.height).sort((a, b) => a - b)
+        assert.ok(Math.abs(y1 - rect.y) < 1e-5)
+        assert.ok(Math.abs(y2 - rect.y - rect.h) < 1e-5)
+      }
+    } finally {
+      await exported.loadingTask.destroy()
+    }
+  } finally {
+    await pdf.loadingTask.destroy()
   }
 })
 test('an existing digital signature prevents the creation of a misleading annotated copy', async () => {
