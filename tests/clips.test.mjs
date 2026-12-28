@@ -250,3 +250,43 @@ test('vertical grid lines may connect a whole table above its caption into one b
   const box = clipGeometry(rows, named('table.1', 0, 0.19), ink)
   assert.ok(box.y < 0.12 && ends(box) > 0.204 && ends(box) < 0.232)
 })
+
+test('inline maths cannot turn a full-width equation into a right-column excerpt', () => {
+  const rows = [
+    line('An earlier paragraph in one column continues across the whole page.', 0.27, 0.16, 0.66),
+    line('The following equation defines a positional embedding for a pixel.', 0.31, 0.16, 0.66),
+    line('v = 2 x', 0.35, 0.18, 0.21),
+    line('r = norm', 0.35, 0.445, 0.076),
+    line('x, y, w = 1 (9)', 0.35, 0.535, 0.29),
+    line('Here the squared length is used to express the relative distance.', 0.4, 0.16, 0.66),
+  ]
+  for (let n = 0; n < 4; n++) {
+    const y = 0.47 + 0.02 * n
+    rows.push(
+      line('We use the parameters', y, 0.16, 0.32),
+      line('in the next calculation', y, 0.55, 0.27),
+    )
+  }
+  const target = { ...named('equation.3.9', 0, 0.34), x: 0.805 }
+  for (const m of [undefined, mask(rows)]) {
+    const box = clipGeometry(rows, target, m)
+    assert.ok(box.x < 0.18 && right(box) > 0.82)
+    assert.ok(box.y > 0.324 && ends(box) < 0.399)
+  }
+})
+
+test('a wide caption above two columns does not pull prose into a right-column equation', () => {
+  const rows = [
+    line('Figure 1: A combined diagram above two columns of explanatory text.', 0.268, 0.08, 0.81),
+    line('The introduction ends with another wide caption line.', 0.285, 0.08, 0.75),
+    ...Array.from({ length: 8 }, (_, i) =>
+      line('The left column contains the method description.', 0.31 + 0.017 * i, 0.08, 0.39),
+    ),
+    line('We update the parameters', 0.315, 0.51, 0.37),
+    line('x = x + 1', 0.344, 0.62, 0.16),
+    line('(2)', 0.344, 0.865, 0.026),
+    line('The update uses a fixed coefficient.', 0.369, 0.51, 0.37),
+  ]
+  const box = clipGeometry(rows, { ...named('equation.2', 0, 0.34), x: 0.86 }, mask(rows))
+  assert.ok(box.x > 0.5 && right(box) > 0.88)
+})

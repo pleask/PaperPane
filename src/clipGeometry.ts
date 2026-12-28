@@ -85,6 +85,20 @@ function margins(rows: Row[], ref: Row | undefined, to: Place) {
   ) {
     const mid = (Math.max(...a.map(end), 0.45) + Math.min(...b.map((r) => r.x), 0.55)) / 2
     if (ref && ref.x < mid && end(ref) > mid) return { left, right }
+    if (ref && to.kind === 'equation' && !paired) {
+      // Inline maths can split a single column into many text runs
+      // resembling two columns. A right-aligned equation number then
+      // risks leaving the left half of the expression outside the crop.
+      const spansGutter = rows.some(
+        (r) => Math.abs(middle(r) - middle(ref)) < ref.h && r.x < mid - 0.01 && end(r) > mid + 0.004,
+      )
+      const wideLines = rows.filter(
+        (r) => Math.abs(middle(r) - middle(ref)) < 0.095 && r.w > 0.49 && r.text.length > 40,
+      )
+      // A full-width caption can sit above two genuine columns.
+      if (spansGutter || (wideLines.some((r) => r.y < ref.y) && wideLines.some((r) => r.y > ref.y)))
+        return { left, right }
+    }
     if ((ref?.x ?? to.x ?? 0) < mid) right = mid
     else left = mid
   }
