@@ -1,4 +1,5 @@
-// All document coordinates here are fractions of a rotated page with its origin at top left.
+// PDFs use fractions of a rotated page with its origin at top left.
+// Saved webpages project logical paragraphs onto one continuous sheet.
 export type Rect = { x: number; y: number; w: number; h: number }
 export type Pos = { page: number; y: number; x?: number }
 export type Kind =
@@ -16,6 +17,8 @@ export type Place = Pos & {
   label: string
   kind: Kind
   key?: string
+  // Older saved-page annotations used printed page numbers and PDF boxes.
+  layout?: 'html' | 'unplaced'
   doi?: string
   paperTitle?: string
   arxiv?: string

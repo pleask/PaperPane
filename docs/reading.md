@@ -1,6 +1,14 @@
 # Reading with PaperPane
 
-[Download and installation](../README.md#getting-started) · [Sidebar](#using-the-sidebar) · [Notes](#taking-notes) · [Dark mode](#dark-mode) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
+[Download and installation](../README.md#getting-started) · [Tabs](#document-tabs) · [Sidebar](#using-the-sidebar) · [Notes](#taking-notes) · [Dark mode](#dark-mode) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
+
+## Document tabs
+
+Click **+** or press **⌘T** to choose one or more PDFs and saved webpages. You can also drop files on the main reading area. Drag tabs to rearrange them. A document that’s already open comes to the front, with its reading position, zoom, sidebar and draft question intact.
+
+To read two documents side by side, drop the second file on the sidebar or press **⇧⌘O**. When you open a cited paper in the main pane, it gets its own tab. Switching back takes you to the paragraph where you left off.
+
+Press **⌘W** to close the active tab or **⇧⌘T** to reopen one you closed in this window. Quitting with tabs open saves the list on this Mac. PaperPane loads each document when you select it again. If you move a file, open it again from its new location.
 
 ## ChatGPT settings
 
@@ -30,9 +38,11 @@ Clicking a reference or saved highlight again expands it at the top of the sideb
 
 ## Saved webpages and folder notes
 
-Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. PaperPane lays out a reading copy in memory so you can search, select text, keep excerpts in the sidebar and use Ask. It reads embedded images offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
+Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. In PaperPane 0.8, the article flows continuously and wraps to the width of the window. The zoom controls change the text size. Use **Contents** to jump to a heading, click a footnote link to follow it or Shift-click to read it alongside. You can search, select text, keep excerpts in the sidebar and use Ask. Embedded images stay available offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
 
 When a PaperLedge folder contains a Zotero import, PaperPane reads the annotations belonging to that exact PDF or snapshot. Hover over a coloured pin, a highlight or a notebook entry to preview the comment and author. Press Escape to dismiss the preview. Click the pin or open **Notes** to read the full note. General item notes stay in the notebook. A comment whose original position is unavailable has no page link. The imported notes are read-only. You can add your own comment on the same passage.
+
+If you annotated a saved webpage in an earlier version of PaperPane, the reader looks for the quoted text in the HTML. When it can’t identify a unique match, the note is still available in the notebook. A note saved with only a printed page number may have no corresponding position in the article.
 
 With PaperLedge 0.5.3 and PaperPane 0.7.3 or later, click a page number or **Snapshot** in PaperLedge’s **Notes** tab to open the original passage. A purple outline identifies the linked pin. Click **Return** to go back to your previous position in the document. Page links you add with **Link page** open the requested PDF page. If the file has changed, PaperPane warns you and skips the jump.
 
@@ -115,23 +125,28 @@ PaperPane opens PDFs read-only and remembers your place, excerpts and answers pe
 
 ## Shortcuts
 
-| Action                                 | Shortcut        |
-| -------------------------------------- | --------------- |
-| Write about a selection or page        | ⌘N              |
-| Show notes                             | ⇧⌘N             |
-| Highlight a selection                  | ⇧⌘H             |
-| Finish editing a note                  | ⌘Enter          |
-| Bold or italic in a note               | ⌘B or ⌘I        |
-| Ask about the paper or selection       | ⌘K              |
-| Send a question or insert a line break | Enter or ⇧Enter |
-| Jump within the main paper             | ⌘-click a link  |
-| Open a PDF or open another alongside   | ⌘O or ⇧⌘O       |
-| Find text or go to a page              | ⌘F or ⌘G        |
-| Show contents, figures and tables      | ⇧⌘L             |
-| Show or hide the sidebar               | ⌘\              |
-| Zoom in, zoom out, fit width           | ⌘+, ⌘−, ⌘0      |
-| Dismiss a preview or dialogue          | Esc             |
-| Show keyboard shortcuts                | ⌘/              |
+| Action                                 | Shortcut                         |
+| -------------------------------------- | -------------------------------- |
+| Write about a selection or page        | ⌘N                               |
+| Show notes                             | ⇧⌘N                              |
+| Highlight a selection                  | ⇧⌘H                              |
+| Finish editing a note                  | ⌘Enter                           |
+| Bold or italic in a note               | ⌘B or ⌘I                         |
+| Ask about the paper or selection       | ⌘K                               |
+| Send a question or insert a line break | Enter or ⇧Enter                  |
+| Jump within the main paper             | ⌘-click a link                   |
+| Open documents in tabs                 | ⌘O or ⌘T                         |
+| Read a second document alongside       | ⇧⌘O                              |
+| Next or previous tab                   | Control-Tab or Control-Shift-Tab |
+| Select a tab by position               | ⌘1–8 or ⌘9 for the last tab      |
+| Move a focused tab                     | ⌥⇧← or ⌥⇧→                       |
+| Close a tab or reopen a closed tab     | ⌘W or ⇧⌘T                        |
+| Find text or go to a page              | ⌘F or ⌘G                         |
+| Show contents, figures and tables      | ⇧⌘L                              |
+| Show or hide the sidebar               | ⌘\                               |
+| Zoom in, zoom out, fit width           | ⌘+, ⌘−, ⌘0                       |
+| Dismiss a preview or dialogue          | Esc                              |
+| Show keyboard shortcuts                | ⌘/                               |
 
 ## Scope
 

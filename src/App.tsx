@@ -1,3 +1,11 @@
+import { TabStrip } from './TabStrip.tsx'
+import {
+  lastTabs,
+  TabHost,
+  useDocumentTabs,
+  type DocumentTab,
+  type OpenDocument,
+} from './documentTabs.tsx'
 import { toggleOriginal, useDarkPaper, useSystemDark } from './appearance.ts'
 import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
 import { NoteProvider } from './NoteLayer.tsx'
@@ -46,7 +54,7 @@ import { Peek, Viewer, type Anchor, type Hover, type ViewHandle, type Selected }
 import { CardView, External, type Pick } from './side.tsx'
 
 import { useStack } from './useStack.ts'
-import { chronological, isClip, type Card } from './stack.ts'
+import { chronological, isClip, restoreWebCard, type Card } from './stack.ts'
 import { AnswerView } from './AnswerView.tsx'
 import { AskComposer } from './sources.tsx'
 
@@ -58,6 +66,7 @@ type Session = {
   show: boolean
   bookmark?: Bookmark
   stamp?: number
+  html?: boolean
 }
 type OpenAs = 'main' | 'side'
 const sessionKey = (id: string) => 'paperpane.v2:' + id
@@ -74,10 +83,14 @@ function getSession(book: Paper) {
     ...s,
     items: s.chronological ? s.items : chronological(s.items),
     chronological: true,
-    position: resume(book.sheets, s.position, book.stamp !== s.stamp ? s.bookmark : undefined),
+    position:
+      book.web && !s.html
+        ? { page: 0, y: 0 }
+        : resume(book.sheets, s.position, book.stamp !== s.stamp ? s.bookmark : undefined),
   }
 }
 function adjustCard(c: Card, p: Paper) {
+  if (p.web) return restoreWebCard(c, p)
   const raw = (c.to.key && p.destinations.get(c.to.key)) || c.to
   const t =
     p.ready && (raw.kind === 'section' || raw.kind === 'appendix') ? sectionDestination(p, raw) : raw
@@ -92,24 +105,232 @@ function adjustCard(c: Card, p: Paper) {
   }
 }
 export default function App() {
+  const tabs = useDocumentTabs()
+  const account = useAccount()
+  const activeSide = useRef<(source: Promise<Source | null>) => void>(() => {})
+  const watches = useRef(new Map<string, () => void>())
+  const [message, tell] = useState('')
+  const [dragging, drag] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const fileAction = useRef<OpenAs>('main')
+
+  function fail(e: unknown) {
+    tell(explain(e))
+  }
+  async function choose(mode: OpenAs = 'main') {
+    if (!native) {
+      fileAction.current = mode
+      if (input.current) {
+        input.current.multiple = mode === 'main'
+        input.current.click()
+      }
+      return
+    }
+    try {
+      if (mode === 'side') activeSide.current(native.open())
+      else if (native.openTabs) tabs.show(await native.openTabs())
+      else {
+        const source = await native.open()
+        if (source) tabs.show([{ id: source.id, source }])
+      }
+    } catch (e) {
+      fail(e)
+    }
+  }
+  async function files(selected: File[], mode: OpenAs) {
+    if (!selected.length) return
+    if (mode === 'side') {
+      activeSide.current(fromFile(selected[0]))
+      return
+    }
+    const docs: OpenDocument[] = []
+    for (const file of selected) {
+      try {
+        if (native?.registerFile) docs.push(await native.registerFile(file))
+        else {
+          const source = await fromFile(file)
+          docs.push({ id: source.id, source, file })
+        }
+      } catch (e) {
+        fail(e)
+      }
+    }
+    tabs.show(docs)
+  }
+  useEffect(() => {
+    const receive = (request: OpenRequest) =>
+      tabs.show([typeof request === 'string' ? { id: request } : request])
+    const off = native?.onOpen(receive)
+    const change = native?.changed((id) => watches.current.get(id)?.())
+    const init = async () => {
+      const requests = await native?.initial()
+      const previous = lastTabs()
+      const docs = requests
+        ? (Array.isArray(requests) ? requests : [requests]).map((r) =>
+            typeof r === 'string' ? { id: r } : r,
+          )
+        : []
+      if (native && docs.length > 1) {
+        const names = new Map((await native.recent().catch(() => [])).map((r) => [r.id, r.name]))
+        for (const doc of docs) Object.assign(doc, { name: names.get(doc.id) })
+      }
+      // Documents explicitly opened with Finder or PaperLedge take focus.
+      // Restore other tabs lazily, retaining only their names until selected.
+      const remembered = previous?.tabs.filter((t) => !docs.length || t.id !== 'guide') ?? []
+      const active = tabs.latest.active || docs[0]?.id || previous?.active
+      if (remembered.length || docs.length) tabs.show([...remembered, ...docs], active)
+      else if (!active) receive(native ? stored<string>('last', 'guide') : 'guide')
+    }
+    void init().catch(() => {
+      if (!tabs.latest.tabs.length) receive('guide')
+    })
+    const command = (action: string) => {
+      if (action === 'open-tab') void choose()
+      else tabs.navigate(action)
+    }
+    const commands = native?.command(command)
+    const keys = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        document.querySelector('dialog[open]') ||
+        !(e.ctrlKey || e.metaKey)
+      )
+        return
+      const key = e.key.toLowerCase()
+      if (/^[1-9]$/.test(key) && !e.shiftKey) {
+        const target = tabs.latest.tabs.at(key === '9' ? -1 : Number(key) - 1)
+        if (target) {
+          e.preventDefault()
+          tabs.select(target.id)
+        }
+        return
+      }
+      let action
+      if (key === 't') action = e.shiftKey ? 'reopen-tab' : 'open-tab'
+      if (key === 'w' && !e.shiftKey) action = 'close-tab'
+      if (key === 'tab' && e.ctrlKey) action = e.shiftKey ? 'previous-tab' : 'next-tab'
+      if (e.shiftKey && e.code === 'BracketRight') action = 'next-tab'
+      if (e.shiftKey && e.code === 'BracketLeft') action = 'previous-tab'
+      if (action) {
+        e.preventDefault()
+        command(action)
+      }
+    }
+    const drop = (e: DragEvent) => {
+      e.preventDefault()
+      drag(false)
+      const asSide = (e.target as HTMLElement)?.closest?.('.rail') || e.shiftKey
+      void files(Array.from(e.dataTransfer?.files || []), asSide ? 'side' : 'main')
+    }
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault()
+        drag(true)
+      }
+    }
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) drag(false)
+    }
+    window.addEventListener('keydown', keys)
+    window.addEventListener('drop', drop)
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    return () => {
+      off?.()
+      change?.()
+      commands?.()
+      window.removeEventListener('keydown', keys)
+      window.removeEventListener('drop', drop)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+    }
+  }, [])
+  useEffect(() => {
+    if (message) {
+      const timer = setTimeout(() => tell(''), 4800)
+      return () => clearTimeout(timer)
+    }
+  }, [message])
+  return (
+    <>
+      <input
+        type="file"
+        ref={input}
+        hidden
+        multiple
+        accept="application/pdf,.pdf,.htm,.html"
+        onChange={(e) => {
+          void files(Array.from(e.target.files || []), fileAction.current)
+          e.target.value = ''
+          fileAction.current = 'main'
+        }}
+      />
+      {tabs.tabs.length === 0 && <Splash />}
+      {/* Reordering the strip must not detach the focused note editor. */}
+      {tabs.tabs
+        .filter((t) => t.visited)
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((tab) => (
+          <TabHost key={tab.id} visible={tabs.active === tab.id}>
+            <Workspace {...{ tab, tabs, account, activeSide, choose, watches, fail }} />
+          </TabHost>
+        ))}
+      {dragging && (
+        <div className="drop">
+          <span>
+            <FilePlus2 /> Drop to open in tabs
+          </span>
+          <span>Drop alongside</span>
+        </div>
+      )}
+      {message && (
+        <div className="toast" role="status">
+          <span className="dot" />
+          {message}
+        </div>
+      )}
+    </>
+  )
+}
+
+function Splash() {
+  return (
+    <div className="splash">
+      <Logo />
+      PaperPane <LoaderCircle size={20} className="spinner" />
+    </div>
+  )
+}
+type WorkspaceProps = {
+  tab: DocumentTab
+  tabs: ReturnType<typeof useDocumentTabs>
+  account: ReturnType<typeof useAccount>
+  activeSide: { current: (source: Promise<Source | null>) => void }
+  choose: (mode?: OpenAs) => Promise<void>
+  watches: { current: Map<string, () => void> }
+  fail: (e: unknown) => void
+}
+function Workspace({ tab, tabs, account, activeSide, choose, watches, fail }: WorkspaceProps) {
+  const visible = tab.id === tabs.active
+  const disposed = useRef(false)
+  const dirty = useRef(false)
+  const [revision, bump] = useState(0)
   const [book, setBook] = useState<Paper>(),
-    [linked, setLinked] = useState<NoteTarget>(),
+    [visit, setVisit] = useState<NoteTarget | Pos>(),
     [version, tick] = useState(0),
     [generation, inc] = useState(0)
   const [message, tell] = useState(''),
     [working, busy] = useState(''),
     [recents, recent] = useState<Recent[]>([])
-  const [dragging, drag] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
   const books = useRef(new Map<string, Paper>()),
     loading = useRef(new Map<Paper, Promise<void>>())
   const owner = useRef<Paper | undefined>(undefined),
     serial = useRef(0)
-  const fileAction = useRef<{ mode: OpenAs }>({ mode: 'main' })
-  const inputHandler = useRef<(mode: OpenAs, p: Paper) => void>(() => {})
+  const inputHandler = useRef<(p: Paper) => void>(() => {})
+  const [alongside, queue] = useState<Source[]>([])
   const notebookSession = useRef<NotebookSession>({})
   const activeSave = useRef<() => void>(() => {})
-  const ignore = useRef(false)
   const opening = useRef(new Map<string, Promise<Paper>>())
   const fresh = () =>
     native
@@ -138,12 +359,16 @@ export default function App() {
   }
   async function registerNew(src: Source, old?: Paper) {
     const p = await Paper.open(src)
+    if (disposed.current) {
+      void p.close()
+      throw Error('Tab closed.')
+    }
     const task = p
       .scan(() => {
         if (!p.stopped) tick((i) => i + 1)
       })
       .catch(() => {
-        if (!p.stopped) tell('Some references could not be indexed. You can still read the PDF.')
+        if (!p.stopped) tell('Some references could not be indexed. You can still read this document.')
       })
     loading.current.set(p, task)
     books.current.set(p.id, p)
@@ -160,23 +385,13 @@ export default function App() {
     }
     return p
   }
-  async function start(
-    source: Promise<Source | Paper | null>,
-    mode: OpenAs = 'main',
-    reload = false,
-    target?: NoteTarget,
-  ) {
+  async function start(source: Promise<Source>, reload: boolean, target?: NoteTarget) {
     const token = ++serial.current
     try {
       const file = await source
-      if (!file || token !== serial.current) return
+      if (token !== serial.current || disposed.current) return
       busy(reload ? 'Updating document…' : 'Opening document…')
-      const same = owner.current?.id === file.id
-      if (same && mode !== 'main' && owner.current) {
-        inputHandler.current(mode, owner.current)
-        return
-      }
-      const p = file instanceof Paper ? file : await register(file, reload || (same && !target))
+      const p = await register(file, reload)
       if (token !== serial.current) return
       if (target) {
         // Zotero rectangles need PDF.js's page transforms. Folder notes are
@@ -189,59 +404,56 @@ export default function App() {
         }
         if (owner.current === p) {
           // Keep the editor, in-progress assistant turns and return history.
-          setLinked({ ...target })
+          setVisit({ ...target })
           return
         }
       }
-      if (mode === 'main' || !owner.current) {
-        activeSave.current()
-        const state = getSession(p)
-        const restore = new Set(
-          state.items
-            .flatMap((c) => [
-              c.id,
-              ...(c.study?.anchorBookId ? [c.study.anchorBookId] : []),
-              ...(c.study?.evidence.filter((e) => !e.web).map((e) => e.bookId) ?? []),
-            ])
-            .filter((id) => id !== p.id),
-        )
-        for (const id of restore) {
-          if (books.current.has(id)) continue
-          try {
-            await register(await load(id))
-          } catch {
-            tell('Reopen the source PDF to see its saved reference.')
-          }
+      activeSave.current()
+      const state = getSession(p)
+      const restore = new Set(
+        state.items
+          .flatMap((c) => [
+            c.id,
+            ...(c.study?.anchorBookId ? [c.study.anchorBookId] : []),
+            ...(c.study?.evidence.filter((e) => !e.web).map((e) => e.bookId) ?? []),
+          ])
+          .filter((id) => id !== p.id),
+      )
+      for (const id of restore) {
+        if (books.current.has(id)) continue
+        try {
+          await register(await load(id))
+        } catch {
+          tell('Reopen the source document to see its saved reference.')
         }
-        if (reload || state.items.length || (state.bookmark && state.stamp !== p.stamp))
-          await loading.current.get(p)
-        if (token !== serial.current) return
-        activeSave.current()
-        owner.current = p
-        setLinked(target)
-        setBook(p)
-        inc((i) => i + 1)
-        save('last', p.id)
-        await native?.watch(p.id, p.stamp)
-        if (token !== serial.current) return
-        if (reload) tell('Document refreshed · reading position restored')
-        if (p.notice) tell(p.notice)
-        const keep = new Set([p.id, ...restore])
-        for (const [id, b] of books.current)
-          if (!keep.has(id)) {
-            books.current.delete(id)
-            loading.current.delete(b)
-            setTimeout(() => void b.close(), 800)
-          }
-      } else {
-        if (token === serial.current) inputHandler.current(mode, p)
       }
+      if (reload || state.items.length || (state.bookmark && state.stamp !== p.stamp))
+        await loading.current.get(p)
+      if (token !== serial.current) return
+      activeSave.current()
+      owner.current = p
+      if (target) setVisit(target)
+      setBook(p)
+      inc((i) => i + 1)
+      tabs.ready({ id: p.id, title: p.title, name: p.name, snapshot: p.snapshot })
+      await native?.watch(p.id, p.stamp)
+      if (token !== serial.current) return
+      if (reload) tell('Document refreshed · reading position restored')
+      if (p.notice) tell(p.notice)
+      const keep = new Set([p.id, ...restore])
+      for (const [id, b] of books.current)
+        if (!keep.has(id)) {
+          books.current.delete(id)
+          loading.current.delete(b)
+          setTimeout(() => void b.close(), 800)
+        }
       fresh()
     } catch (e) {
       if (token !== serial.current) return
-      if (!owner.current && !ignore.current) {
-        ignore.current = true
-        void start(load('guide'))
+      if (!owner.current) {
+        fail(e)
+        tabs.close(tab.id, true)
+        return
       }
       if (reload) tell('Couldn’t refresh this document yet. Keeping the current copy.')
       else err(e)
@@ -249,88 +461,132 @@ export default function App() {
       if (token === serial.current) busy('')
     }
   }
-  function open(mode: OpenAs = 'main', id?: string) {
-    fileAction.current = { mode }
-    if (id && !native && books.current.has(id)) void start(Promise.resolve(books.current.get(id)!), mode)
-    else if (id) void start(load(id), mode)
-    else if (native) void start(native.open(), mode)
-    else input.current?.click()
+  function open(mode: OpenAs = 'main', id?: string, position?: Pos) {
+    if (!id) {
+      void choose(mode)
+      return
+    }
+    if (mode === 'side') {
+      activeSide.current(load(id))
+      return
+    }
+    const p = books.current.get(id)
+    if (!native && p && id !== 'guide' && !tabs.tabs.some((t) => t.id === id)) {
+      void p.pdf
+        .getData()
+        .then((data) => tabs.show([{ id, position, source: { id, data, name: p.name } }]))
+        .catch(fail)
+    } else tabs.show([{ id, name: p?.name, position }])
   }
+  // Shift-dropping a second file during startup must neither replace nor
+  // cancel the document that owns this tab. Queue each side open for its desk.
+  const sideFile = alongside[0]
+  useEffect(() => {
+    if (!visible || !book || !sideFile) return
+    let live = true
+    const pending = sideFile.id === book.id ? Promise.resolve(book) : register(sideFile)
+    void pending
+      .then((p) => {
+        if (!live || disposed.current) return
+        inputHandler.current(p)
+        fresh()
+      })
+      .catch((e) => {
+        if (live) err(e)
+      })
+      .finally(() => {
+        if (live) queue((q) => q.slice(1))
+      })
+    return () => {
+      live = false
+    }
+  }, [visible, book, sideFile])
+  const received = useRef<OpenDocument | undefined>(undefined)
   useEffect(() => {
     let timer = 0
-    const receive = (request: OpenRequest) => {
-      clearTimeout(timer)
-      if (typeof request === 'string') open('main', request)
-      else void start(load(request.id), 'main', false, request.target)
-    }
-    const off = native?.onOpen(receive)
-    const change = native?.changed((id) => {
+    watches.current.set(tab.id, () => {
       clearTimeout(timer)
       timer = window.setTimeout(() => {
-        if (owner.current?.id === id) void start(load(id), 'main', true)
+        dirty.current = true
+        bump((i) => i + 1)
       }, 480)
     })
-    const init = async () => {
-      const request = (await native?.initial()) || (native ? stored<string>('last', 'guide') : 'guide')
-      if (!serial.current) receive(request)
-    }
-    void init().catch(() => {
-      if (!serial.current) open('main', 'guide')
-    })
-    const drop = (e: DragEvent) => {
-      e.preventDefault()
-      drag(false)
-      const file = e.dataTransfer?.files[0]
-      if (!file) return
-      const asSide = (e.target as HTMLElement)?.closest?.('.rail') || e.shiftKey
-      void start(fromFile(file), asSide ? 'side' : 'main')
-    }
-    const over = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes('Files')) {
-        e.preventDefault()
-        drag(true)
-      }
-    }
-    const leave = (e: DragEvent) => {
-      if (!e.relatedTarget) drag(false)
-    }
-    window.addEventListener('drop', drop)
-    window.addEventListener('dragover', over)
-    window.addEventListener('dragleave', leave)
     return () => {
-      off?.()
-      change?.()
+      disposed.current = true
+      ++serial.current
       clearTimeout(timer)
-      window.removeEventListener('drop', drop)
-      window.removeEventListener('dragover', over)
-      window.removeEventListener('dragleave', leave)
+      watches.current.delete(tab.id)
+      activeSave.current()
+      void native?.unwatch?.(tab.id)
+      for (const paper of books.current.values()) void paper.close()
+      books.current.clear()
+      loading.current.clear()
     }
   }, [])
   useEffect(() => {
-    if (message) {
+    if (!visible) return
+    activeSide.current = (source) => {
+      void source
+        .then((file) => {
+          if (file && !disposed.current) queue((q) => [...q, file])
+        })
+        .catch(err)
+    }
+    const request = tab.request
+    const freshRequest = received.current !== request
+    if (request.position && received.current?.position !== request.position) setVisit(request.position)
+    received.current = request
+    const reload = dirty.current && !!owner.current
+    dirty.current = false
+    if (reload || (freshRequest && (!owner.current || request.target))) {
+      const source = request.source
+        ? Promise.resolve(request.source)
+        : tab.file && !native
+          ? fromFile(tab.file)
+          : load(tab.id)
+      void start(source, reload, freshRequest ? request.target : undefined)
+    }
+  }, [visible, tab.request, revision])
+  useEffect(() => {
+    if (message && visible) {
       const t = setTimeout(() => tell(''), 4800)
       return () => clearTimeout(t)
     }
-  }, [message])
+  }, [message, visible])
+  const strip = visible ? (
+    <TabStrip
+      tabs={tabs.tabs}
+      active={tabs.active}
+      select={tabs.select}
+      move={tabs.move}
+      close={tabs.close}
+      add={() => void choose()}
+    />
+  ) : (
+    <div />
+  )
   return (
     <>
-      <input
-        hidden
-        type="file"
-        ref={input}
-        accept="application/pdf,.pdf,.htm,.html"
-        onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (f) void start(fromFile(f), fileAction.current.mode)
-          e.target.value = ''
-        }}
-      />
       {book ? (
         <Desk
           key={generation}
-          linked={linked}
+          visit={visit}
+          visited={() => setVisit(undefined)}
           notebookSession={notebookSession}
-          {...{ book, version, open, tell, recents, fresh, activeSave, inputHandler }}
+          {...{
+            book,
+            version,
+            open,
+            tell,
+            recents,
+            fresh,
+            activeSave,
+            inputHandler,
+            visible,
+            strip,
+            account,
+            tabs,
+          }}
           books={books.current}
           obtain={register}
           indexed={async (p) => {
@@ -338,20 +594,15 @@ export default function App() {
           }}
         />
       ) : (
-        <div className="splash">
-          <Logo />
-          PaperPane <LoaderCircle size={20} className="spinner" />
-        </div>
+        <main className={native?.mac ? 'mac' : ''}>
+          <header className="toolbar" />
+          {strip}
+          <div id="reading-panel" role="tabpanel" aria-labelledby="reading-tab">
+            <Splash />
+          </div>
+        </main>
       )}
-      {dragging && (
-        <div className="drop">
-          <span>
-            <FilePlus2 /> Drop to read
-          </span>
-          <span>Drop alongside</span>
-        </div>
-      )}
-      {(message || working) && (
+      {book && (message || working) && (
         <div className="toast" role="status">
           {working ? <LoaderCircle size={16} className="spinner" /> : <span className="dot" />}
           {working || message}
@@ -372,9 +623,14 @@ function Logo() {
 }
 type DeskProps = {
   book: Paper
-  linked?: NoteTarget
+  visit?: NoteTarget | Pos
+  visited: () => void
   version: number
-  open: (mode?: OpenAs, id?: string) => void
+  open: (mode?: OpenAs, id?: string, position?: Pos) => void
+  visible: boolean
+  account: WorkspaceProps['account']
+  strip: React.ReactNode
+  tabs: WorkspaceProps['tabs']
   tell: (s: string) => void
   recents: Recent[]
   fresh: () => void
@@ -383,11 +639,16 @@ type DeskProps = {
   indexed: (p: Paper) => Promise<void>
   notebookSession: { current: NotebookSession }
   activeSave: { current: () => void }
-  inputHandler: { current: (mode: OpenAs, p: Paper) => void }
+  inputHandler: { current: (p: Paper) => void }
 }
 function Desk({
+  visible,
+  account,
+  strip,
+  tabs,
   book,
-  linked,
+  visit,
+  visited,
   version,
   open,
   tell,
@@ -403,8 +664,12 @@ function Desk({
   const night = useSystemDark(),
     darkPaper = useDarkPaper()
   const setup = useMemo(() => getSession(book), [book])
-  const restore = (c?: Card) => (c && books.has(c.id) ? adjustCard(c, books.get(c.id)!) : undefined)
-  const [pos, move] = useState<Anchor>({ ...setup.position, span: 1 }),
+  const restore = (c: Card) => {
+    const source = books.get(c.id)
+    if (!source) return
+    return c.study ? restoreWebCard(c, source, books) : adjustCard(c, source)
+  }
+  const [pos, move] = useState<Anchor>({ ...setup.position, span: book.web ? 0 : 1 }),
     [zoom, setZoom] = useState(setup.zoom),
     [marker, mark] = useState<LinkedPlace>()
   const [ratio, resize] = useState(stored('ratio', 0.355)),
@@ -453,7 +718,6 @@ function Desk({
   const [auto, setAuto] = useState(() => stored('explainSelections', true))
   const [lookUpTerms, setLookUpTerms] = useState(() => stored('lookUpTerms', true))
   const [lookUpWeb, setLookUpWeb] = useState(() => stored('lookUpWeb', true))
-  const account = useAccount()
   const connected = account.status === 'signedIn'
   const [accountPanel, showAccount] = useState<'account' | 'ask' | 'explain'>()
   const lastStatus = useRef(account.status)
@@ -479,6 +743,7 @@ function Desk({
     }
     if (prev === 'signingOut' && account.status === 'signedOut' && !account.error) {
       showAccount(undefined)
+      select(undefined)
       tell('Signed out of ChatGPT in PaperPane.')
     }
   }, [account.status])
@@ -496,6 +761,7 @@ function Desk({
     save(sessionKey(book.id), {
       position: latest.current,
       stamp: book.stamp,
+      html: book.snapshot,
       bookmark: bookmark(book.sheets, latest.current),
       show,
       zoom,
@@ -508,7 +774,22 @@ function Desk({
     return () => clearTimeout(t)
   }, [pos, show, zoom, cards])
   useEffect(() => {
-    document.title = book.title + ' — PaperPane'
+    if (visible) {
+      document.title = book.title + ' — PaperPane'
+      setAuto(stored('explainSelections', true))
+      setLookUpTerms(stored('lookUpTerms', true))
+      setLookUpWeb(stored('lookUpWeb', true))
+    } else {
+      activeSave.current()
+      hover()
+      select(undefined)
+      documentMenu(false)
+      helpMenu(false)
+      showAccount(undefined)
+      external('')
+    }
+  }, [visible, book.title])
+  useEffect(() => {
     const saveAll = () => activeSave.current()
     window.addEventListener('pagehide', saveAll)
     window.addEventListener('blur', saveAll)
@@ -529,7 +810,13 @@ function Desk({
   }
   function annotate(s?: Selected, highlight = false) {
     if (s) nb.begin(s.book, s.at, s.quote, highlight)
-    else nb.begin(book, pageNote(latest.current))
+    else
+      nb.begin(
+        book,
+        book.web
+          ? { ...pageNote(latest.current), layout: 'html', label: where?.label || 'Saved webpage' }
+          : pageNote(latest.current),
+      )
     if (highlight) {
       select(undefined)
       window.getSelection()?.removeAllRanges()
@@ -574,22 +861,36 @@ function Desk({
       .then((y) => {
         if (turn !== jumpNumber.current) return
         view.current?.jump(
-          to.noteId
-            ? { page: to.page, y: Math.max(0, y - 0.06), x: Math.max(0, (to.x ?? 0) - 0.08) }
-            : { page: to.page, y },
+          book.web
+            ? to
+            : to.noteId
+              ? { page: to.page, y: Math.max(0, y - 0.06), x: Math.max(0, (to.x ?? 0) - 0.08) }
+              : { page: to.page, y },
         )
       })
   }
+  // Consume a link once, after the tab is attached. Switching away during
+  // indexing or refreshing a file must not lose or replay a requested jump.
   useEffect(() => {
-    if (!linked) return
-    const { to, notice } = resolveNoteJump(book, linked)
-    if (to) {
-      draw(undefined)
-      documentMenu(false)
-      mainJump(to)
+    if (!visible || !visit) return
+    visited()
+    // A focused page field temporarily holds its draft value during navigation.
+    document.getElementById('page-input')?.blur()
+    if ('sha256' in visit) {
+      const { to, notice } = resolveNoteJump(book, visit)
+      if (to) {
+        draw(undefined)
+        documentMenu(false)
+        mainJump(to)
+      }
+      if (notice) tell(notice)
+    } else {
+      jumpNumber.current++
+      setTrail((prev) => [...prev.slice(-19), latest.current])
+      mark(undefined)
+      view.current?.jump(visit)
     }
-    if (notice) tell(notice)
-  }, [book, linked])
+  }, [book, visit, visible])
   function jumpBack() {
     jumpNumber.current++
     const to = trail.at(-1)
@@ -599,9 +900,7 @@ function Desk({
       mark(undefined)
     }
   }
-  inputHandler.current = (mode, p) => {
-    if (mode === 'side') pick(p, { ...pagePlace(0), label: p.title })
-  }
+  inputHandler.current = (p) => pick(p, { ...pagePlace(0), label: p.title })
   function askAbout(at?: Selected) {
     if (!native) return
     if (!connected) {
@@ -635,12 +934,7 @@ function Desk({
       const p = books.get(c.id)
       if (!p) return
       const at = current(c).at
-      save(sessionKey(c.id), {
-        ...getSession(p),
-        position: { page: at.page, y: at.y },
-        bookmark: undefined,
-      })
-      open('main', c.id)
+      open('main', c.id, { page: at.page, y: at.y, x: at.x })
     }
   }
   function command(id: string) {
@@ -660,13 +954,17 @@ function Desk({
     if (id === 'beside') open('side')
     if (id === 'guide') open('main', 'guide')
     if (id === 'help') helpMenu(true)
-    if (id === 'goto') document.getElementById('page-input')?.focus()
+    if (id === 'goto') {
+      if (book.web) draw('outline')
+      else document.getElementById('page-input')?.focus()
+    }
     if (id === 'in' || id === 'out' || id === 'fit')
       setZoom((z) => (id === 'fit' ? 1 : clamp(z + (id === 'in' ? 0.12 : -0.12), 0.6, 3)))
     if (id === 'rail') toggle((s) => !s)
     if (id === 'find' || id === 'outline') draw((d) => (d === id ? undefined : id))
   }
   useEffect(() => {
+    if (!visible) return
     const handler = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
       const k = e.key.toLowerCase(),
@@ -780,6 +1078,9 @@ function Desk({
     first &&
     (first.citation?.from === book.id ? first.citation.ref : first.id === book.id ? first.to : undefined)
   const shown = show ? clamp(ratio * window.innerWidth, 340, window.innerWidth - 460) : 0
+  const progress = book.web
+    ? Math.round(100 * clamp(pos.y + pos.span >= 0.9999 ? 1 : pos.y))
+    : ((pos.page + 1) / book.sheets.length) * 100
   const railStyle = {
     '--side': show ? 'clamp(340px, ' + ratio * 100 + 'vw, 100vw - 460px)' : '0px',
   } as CSSProperties
@@ -791,6 +1092,7 @@ function Desk({
     <main
       className={(native?.mac ? 'mac ' : '') + (show ? 'split ' : '') + (sizing ? 'resizing' : '')}
       style={railStyle}
+      data-book={book.id}
       onMouseDown={(e) => {
         if (!(e.target as HTMLElement).closest('.filegroup,.selection,dialog')) menuClose()
       }}
@@ -802,6 +1104,7 @@ function Desk({
             title={book.title + ' · ' + book.name}
             onClick={() => {
               fresh()
+              select(undefined)
               documentMenu((v) => !v)
             }}
           >
@@ -838,12 +1141,14 @@ function Desk({
                   <button
                     className="subtle"
                     onClick={async () => {
-                      await native?.clear()
+                      const ids = tabs.tabs.map((t) => t.id)
+                      await native?.clear(ids)
+                      tabs.forget()
                       for (const k of Object.keys(localStorage))
                         if (
                           k.startsWith('source:') ||
                           k === 'titles' ||
-                          (/^paperpane\.v[12]:/.test(k) && k !== sessionKey(book.id))
+                          (/^paperpane\.v[12]:/.test(k) && !ids.some((id) => k === sessionKey(id)))
                         )
                           localStorage.removeItem(k)
                       fresh()
@@ -952,7 +1257,11 @@ function Desk({
             </section>
           )}
         </div>
-        <Icon label={'Open PDF (' + mod + 'O)'} icon={FolderOpen} onClick={() => command('open')} />
+        <Icon
+          label={'Open PDF or saved webpage (' + mod + 'O)'}
+          icon={FolderOpen}
+          onClick={() => command('open')}
+        />
         <div className="sep" />
         <Icon
           label="Contents"
@@ -967,9 +1276,16 @@ function Desk({
           onClick={() => command('find')}
         />
         <div className="sep" />
-        <Pages book={book} page={pos.page} go={(n) => mainJump(pagePlace(n))} />
+        {book.web ? (
+          <span className="web-kind" title={book.web.url || book.name}>
+            <Globe size={15} />
+            Saved page
+          </span>
+        ) : (
+          <Pages book={book} page={pos.page} go={(n) => mainJump(pagePlace(n))} />
+        )}
         <div className="sep" />
-        <Zoom value={zoom} on={setZoom} />
+        <Zoom value={zoom} on={setZoom} web={!!book.web} />
         <div className="sep" />
         <Icon
           label="Keyboard shortcuts"
@@ -991,8 +1307,9 @@ function Desk({
           onClick={() => command('rail')}
         />
       </header>
+      {strip}
       <NoteProvider marks={nb.marks} edit={nb.edit}>
-        <div className="workarea">
+        <div className="workarea" id="reading-panel" role="tabpanel" aria-labelledby="reading-tab">
           <section className="document">
             <Viewer
               book={book}
@@ -1039,7 +1356,7 @@ function Desk({
             {!!trail.length && (
               <button className="return" onClick={jumpBack}>
                 <ArrowLeft size={15} />
-                Return to p. {trail.at(-1)!.page + 1}
+                {book.web ? 'Return to passage' : 'Return to p. ' + (trail.at(-1)!.page + 1)}
               </button>
             )}
             <div className="statusbar">
@@ -1057,10 +1374,10 @@ function Desk({
                   : 'Indexing…'}
               </span>
               <span className="progresscount">
-                {pos.page + 1} / {book.sheets.length}
+                {book.web ? progress + '%' : pos.page + 1 + ' / ' + book.sheets.length}
               </span>
               <div className="progressbar">
-                <i style={{ width: ((pos.page + 1) / book.sheets.length) * 100 + '%' }} />
+                <i style={{ width: progress + '%' }} />
               </div>
             </div>
           </section>

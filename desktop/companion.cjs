@@ -169,6 +169,7 @@ function compact(n) {
   )
     throw Error('Invalid note.')
   const to = { page: t.page, y: t.y, kind: t.kind, label: stringLimit(t.label, 2000) }
+  if (t.layout === 'html' && t.page === 0) to.layout = 'html'
   if (Number.isFinite(t.x)) to.x = t.x
   if (t.detail) to.detail = stringLimit(t.detail, 1500)
   if (t.boxes) {

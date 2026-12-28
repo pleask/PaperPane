@@ -48,7 +48,12 @@ async function renderVisual(
   format: 'image/jpeg' | 'image/png',
 ): Promise<Blob | undefined> {
   signal.throwIfAborted()
-  if (book.stopped || !['figure', 'table', 'equation', 'region', 'footnote'].includes(to.kind)) return
+  if (
+    book.web ||
+    book.stopped ||
+    !['figure', 'table', 'equation', 'region', 'footnote'].includes(to.kind)
+  )
+    return
   const regions = regionParts(book, to)
   if ((to.kind === 'region' || to.kind === 'footnote') && !regions) return
   const canvas = document.createElement('canvas')

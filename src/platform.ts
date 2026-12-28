@@ -18,10 +18,12 @@ interface Bridge {
     logout: () => Promise<AccountState>
   }
   mac: boolean
-  initial: () => Promise<OpenRequest | null>
+  initial: () => Promise<OpenRequest | OpenRequest[] | null>
   exportNotes?: (title: string, markdown: string) => Promise<boolean>
   exportAnnotations?: (title: string, data: Uint8Array) => Promise<boolean>
   open: () => Promise<Source | null>
+  openTabs?: () => Promise<Recent[]>
+  closeWindow?: () => Promise<void>
   publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
   onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void
   searchConcept?: (concept: string, token: string) => Promise<WebSource[]>
@@ -38,12 +40,14 @@ interface Bridge {
   recent: () => Promise<Recent[]>
   read: (id: string) => Promise<Source>
   dropped: (f: File) => Promise<Source>
+  registerFile?: (f: File) => Promise<Recent>
   onOpen: (f: (request: OpenRequest) => void) => () => void
   changed: (f: (id: string) => void) => () => void
   watch: (id: string, stamp: number) => Promise<void>
+  unwatch?: (id: string) => Promise<void>
   command: (f: (command: string) => void) => () => void
   external: (url: string) => Promise<void>
-  clear: () => Promise<void>
+  clear: (ids?: string[]) => Promise<void>
   planResearch: (request: PlanInput, token: string) => Promise<Plan>
   answerResearch: (request: AnswerInput, token: string) => Promise<Answer>
   onExplanationText?: (fn: (event: { token: string; text: string }) => void) => () => void
@@ -96,9 +100,9 @@ export async function fromFile(file: File): Promise<Source> {
 }
 export function explain(e: unknown) {
   const err = errText(e)
-  if (err.includes('ENOENT')) return 'That PDF moved or is unavailable. Open it again from Finder.'
+  if (err.includes('ENOENT')) return 'That document moved or is unavailable. Open it again from Finder.'
   if (err.includes('EPERM') || err.includes('EACCES'))
-    return 'PaperPane can’t read this PDF. Try opening it from Finder.'
+    return 'PaperPane can’t read this document. Try opening it from Finder.'
   return err
 }
 export const platformMac = native?.mac || /Mac/.test(navigator.platform)

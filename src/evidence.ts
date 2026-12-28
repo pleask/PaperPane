@@ -1,6 +1,6 @@
 import { joinText, loc, normal, terms, type Place, type Rect, type Row, type Sheet } from './core.ts'
 import { clipGeometry, printedLabel } from './clipGeometry.ts'
-import { readingColumns, sectionAt } from './sections.ts'
+import { readingColumns, sectionAt, webRange } from './sections.ts'
 import type { Paper } from './paper.ts'
 
 export type Evidence = { to: Place; text: string; section?: Place; refs: Place[] }
@@ -29,6 +29,27 @@ export function refsFor(sheet: Sheet, rows: Rect[]) {
     }
   }
   return [...refs.values()]
+}
+
+// A fraction of a long article can mean dozens of paragraphs. Keep the
+// selection in view even if the preceding paragraph is extremely long.
+export function webSelectionEvidence(book: Paper, at: Place): Evidence | undefined {
+  const span = webRange(book, at)
+  const box = at.boxes?.[0]
+  if (!span || !box) return
+  const { start, end } = span
+  const sheet = book.sheets[at.page]
+  const rows = sheet.rows.slice(start, end)
+  const before = sheet.rows[start - 1]?.text.slice(-480) ?? ''
+  const selected = rows.map((row) => row.text).join(' ')
+  const after = sheet.rows[end]?.text.slice(0, 480) ?? ''
+  const offset = Math.max(0, before.length + 1 + Math.floor(box.x * rows[0].text.length) - 1050)
+  const text = [before, selected, after]
+    .join(' ')
+    .slice(offset, offset + 3000)
+    .trim()
+  const to: Place = { ...at, layout: 'html', label: 'Selection' }
+  return { text, to, section: sectionAt(book, at), refs: refsFor(sheet, rows) }
 }
 
 // A conventional table may have several text runs per row. For numbered
@@ -128,10 +149,16 @@ function tableText(rows: Row[]) {
   return out.join('\n')
 }
 
-function* paragraphs(rows: Row[]) {
+function* paragraphs(rows: Row[], headings?: Set<number>) {
   let block: Row[] = []
   let length = 0
   for (const row of rows) {
+    if (headings?.has(row.y)) {
+      if (block.length) yield block
+      block = []
+      length = 0
+      continue
+    }
     const previous = block.at(-1)
     if (previous) {
       const gap = row.y - (previous.y + previous.h)
@@ -205,7 +232,9 @@ function* candidates(book: Paper): Generator<Candidate> {
   // Snapshot an unfinished scan once. Layout reconstruction for each
   // paragraph would otherwise index an entire draft on every line.
   const layout =
-    book.ready === false ? { sheets: book.sheets, outline: book.outline, places: book.places } : book
+    book.ready === false && !book.web
+      ? { sheets: book.sheets, outline: book.outline, places: book.places }
+      : book
   for (const [page, sheet] of book.sheets.entries()) {
     const seen = new Set<string>()
     const objects = new Set<Row>()
@@ -241,13 +270,21 @@ function* candidates(book: Paper): Generator<Candidate> {
       }
     }
     for (const column of readingColumns(layout, page)) {
-      const body = column.filter(
-        (r) =>
-          !objects.has(r) && r.y > 0.045 && r.y < 0.945 && !(right(r) < 0.085 && /^\d+$/.test(r.text)),
-      )
-      for (const rows of paragraphs(body)) {
+      // Web documents have no running headers or footers. Respect their
+      // actual headings and keep content at both ends of the article.
+      const headings = book.web ? new Set(book.outline.map((h) => h.y)) : undefined
+      const body = book.web
+        ? column
+        : column.filter(
+            (r) =>
+              !objects.has(r) &&
+              r.y > 0.045 &&
+              r.y < 0.945 &&
+              !(right(r) < 0.085 && /^\d+$/.test(r.text)),
+          )
+      for (const rows of paragraphs(body, headings)) {
         const text = prose(joinText(rows))
-        if (text.length < 38 || !/\p{L}{3}/u.test(text)) continue
+        if (!text || (!book.web && (text.length < 38 || !/\p{L}{3}/u.test(text)))) continue
         const { x, y } = rows[0]
         const section = sectionAt(layout, { page, x, y })
         if (/^(?:references|bibliography|works cited)\s*$/i.test(section?.label ?? '')) continue
@@ -263,7 +300,8 @@ function* candidates(book: Paper): Generator<Candidate> {
           page,
           y,
           x,
-          label: 'Passage · p. ' + (page + 1),
+          label: book.web ? 'Passage' : 'Passage · p. ' + (page + 1),
+          layout: book.web ? 'html' : undefined,
           boxes: rows.map(({ x, y, w, h }) => ({ x, y, w, h })),
         }
         yield { to, text, section, refs: refsFor(sheet, rows), context: '' }
@@ -323,7 +361,7 @@ export const labels = (s: string) =>
     (m) => (m[1].slice(0, 2) + m[2]).toLowerCase(),
   )
 
-// Rank only local PDF content. The caller may ask a model to select an item,
+// Rank only local document content. The caller may ask a model to select an item,
 // but its text, location, linked references and surrounding section stay paired.
 export function evidenceFor(
   book: Paper,

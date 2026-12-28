@@ -48,7 +48,10 @@ function useAnchor(bounds: DOMRect, withPanel: boolean) {
       const w = window.innerWidth,
         h = window.innerHeight
       const top = Math.min(
-        (document.querySelector('.toolbar')?.getBoundingClientRect().bottom || 0) + gap,
+        ((
+          root.closest('main')?.querySelector('.document-tabs') ??
+          root.closest('main')?.querySelector('.toolbar')
+        )?.getBoundingClientRect().bottom || 0) + gap,
         h / 4,
       )
       const above = bounds.top - gap - top,
@@ -164,7 +167,7 @@ function Explanation({
               >
                 <span>{item.source || item.title || book.title}</span>
                 {item.to.kind !== 'passage' && <span>· {item.to.label}</span>}
-                p. {item.to.page + 1} <ArrowUpRight size={12} />
+                {book.web ? 'Webpage' : 'p. ' + (item.to.page + 1)} <ArrowUpRight size={12} />
               </button>
             )
           )
@@ -213,6 +216,7 @@ export function SelectionPopover({
     if (!region) return
     // Unlike a browser text selection, the selected bands have no DOM Range.
     function copySelection(e: KeyboardEvent) {
+      if (!anchor.current?.isConnected) return
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'c' || e.shiftKey || e.altKey) return
       if (window.getSelection()?.toString() || document.querySelector('dialog[open]')) return
       if ((e.target as Element)?.closest?.('input,textarea,[contenteditable=true]')) return
@@ -239,7 +243,9 @@ export function SelectionPopover({
           title={
             region
               ? 'Keep the original PDF strip in the sidebar'
-              : 'Save just the selected text in the sidebar'
+              : selection.book.web
+                ? 'Keep this passage in the sidebar'
+                : 'Save just the selected text in the sidebar'
           }
         >
           <Plus size={15} />

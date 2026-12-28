@@ -60,11 +60,14 @@ export function Zoom({
   value,
   on,
   small = false,
+  web = false,
 }: {
   value: number
   on: (z: number) => void
   small?: boolean
+  web?: boolean
 }) {
+  const reset = web ? 'Reset text size' : 'Fit width'
   return (
     <div className={'zoom ' + (small ? 'compact' : '')}>
       <Icon
@@ -73,8 +76,8 @@ export function Zoom({
         disabled={value <= 0.6}
         onClick={() => on(clamp(value - 0.12, 0.6, 3))}
       />
-      <button className="pct" title="Fit width" aria-label="Fit width" onClick={() => on(1)}>
-        {value === 1 ? (small ? 'Fit' : 'Fit width') : Math.round(value * 100) + '%'}
+      <button className="pct" title={reset} aria-label={reset} onClick={() => on(1)}>
+        {value === 1 && !web ? (small ? 'Fit' : 'Fit width') : Math.round(value * 100) + '%'}
       </button>
       <Icon
         icon={Plus}
@@ -174,6 +177,11 @@ export function Help({ close }: { close: () => void }) {
   return (
     <Modal title="Reading in PaperPane" onClose={close}>
       <p>
+        Open one or more documents in tabs with the + button. Each tab keeps its place, notes and
+        sidebar. To read two documents side by side, choose <strong>Open alongside</strong> in the title
+        menu or drop a file on the sidebar.
+      </p>
+      <p>
         Click a reference to open it at the top of the sidebar. Click its name to collapse or expand it,
         or × to remove it. Select text or drag in either page margin to open the same menu. Choose{' '}
         <strong>Add to sidebar</strong> to keep the words you selected or, after a margin drag, the
@@ -211,8 +219,12 @@ export function Help({ close }: { close: () => void }) {
       </p>
       <div className="keylist">
         {[
-          [mod + 'O', 'Open a PDF'],
-          ['⇧' + mod + 'O', 'Open a second PDF alongside'],
+          [mod + 'O / ' + mod + 'T', 'Open documents in new tabs'],
+          [mod + 'W', 'Close the current tab'],
+          ['⇧' + mod + 'T', 'Reopen a closed tab'],
+          ['Ctrl+Tab', 'Next tab (add Shift for previous)'],
+          [mod + '1–9', 'Switch tabs (9 selects the last)'],
+          ['⇧' + mod + 'O', 'Open a document alongside'],
           [mod + 'F', 'Find text'],
           [mod + 'N', 'Note on selection or current page'],
           ['⇧' + mod + 'N', 'Show notes'],
@@ -277,7 +289,7 @@ export function Drawer({
   const results = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const t = setTimeout(() => {
-      setMatches(find(book.sheets, query))
+      setMatches(book.web?.find(query) ?? find(book.sheets, query))
       setCursor(-1)
       results.current?.scrollTo(0, 0)
     }, 130)
@@ -346,7 +358,7 @@ export function Drawer({
       ) : (
         <>
           <div className="tabbar">
-            {['Contents', 'Figures & tables'].map((t) => (
+            {(book.web ? ['Contents'] : ['Contents', 'Figures & tables']).map((t) => (
               <button
                 key={t}
                 className={tab === t ? 'active' : ''}
@@ -373,7 +385,11 @@ export function Drawer({
             >
               {mode === 'find' ? (
                 <span>
-                  <strong>Page {to.page + 1}</strong>
+                  <strong>
+                    {book.web
+                      ? book.outline.findLast((h) => h.y <= to.y)?.label || 'Saved webpage'
+                      : 'Page ' + (to.page + 1)}
+                  </strong>
                   <small>{matches[i].snippet}</small>
                 </span>
               ) : (
@@ -384,7 +400,7 @@ export function Drawer({
                   {tab !== 'Contents' && <small>{shorten(to.detail || '', 125)}</small>}
                 </span>
               )}
-              {mode === 'outline' && <em>{to.page + 1}</em>}
+              {mode === 'outline' && !book.web && <em>{to.page + 1}</em>}
             </button>
             <Icon
               icon={PanelRightOpen}
@@ -398,7 +414,9 @@ export function Drawer({
             {!book.ready
               ? 'Indexing…'
               : tab === 'Contents'
-                ? 'This PDF has no outline. Try searching for a heading.'
+                ? book.web
+                  ? 'No headings found. Try searching the text.'
+                  : 'This PDF has no outline. Try searching for a heading.'
                 : 'No figure or table destinations found.'}
           </div>
         )}

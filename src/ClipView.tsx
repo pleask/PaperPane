@@ -23,7 +23,7 @@ export function ClipView({ book, to, excerpt }: Props) {
   const text = 'snippet' in to && typeof to.snippet === 'string' ? to.snippet : excerpt
   return (
     <div className="clip-view" data-clip={to.kind}>
-      {to.kind === 'passage' ? (
+      {book.web || to.kind === 'passage' ? (
         <Passage key={text} text={text} />
       ) : (
         <Picture
@@ -73,7 +73,7 @@ export function ClipPreview({ book, to, bounds }: PreviewProps) {
   const [box, setBox] = useState<Rect>()
   const indexed = book.sheets[to.page]?.indexed
   useEffect(() => {
-    if (to.kind === 'footnote') return
+    if (book.web || to.kind === 'footnote') return
     let active = true
     void clipBounds(book, to)
       .then((rect) => {
@@ -86,7 +86,7 @@ export function ClipPreview({ book, to, bounds }: PreviewProps) {
   }, [book, indexed, to])
   // Preview just the first page. Clicking still opens all continuations.
   const regions = to.kind === 'footnote' ? to.regions : box && [{ page: to.page, rect: box }]
-  if (!regions?.length) return null
+  if (book.web || !regions?.length) return null
   return (
     <RegionPreview
       book={book}

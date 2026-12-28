@@ -8,8 +8,9 @@ import {
   type RefObject,
 } from 'react'
 import { clamp, joinText, type Pos, type Place, type Rect, type Row } from './core.ts'
-import { passageSlices, sectionSlices, type SectionSlice } from './sections.ts'
+import { passageSlices, sectionSlices, webRange, type SectionSlice } from './sections.ts'
 import { Page, type ViewerProps } from './Viewer.tsx'
+import { WebViewer } from './WebViewer.tsx'
 import './section.css'
 
 type SectionProps = ViewerProps & {
@@ -22,6 +23,37 @@ type ContentProps = SectionProps & { slices: SectionSlice[] }
 // A section is a series of page regions. Neither mode mounts a document
 // navigator or includes material before the heading or after the section.
 export function SectionView(props: SectionProps) {
+  const { book, highlight } = props
+  const range = useMemo(() => webRange(book, highlight), [book, highlight])
+  if (range) return <WebSection {...props} range={range} />
+  if (book.web)
+    return (
+      <div className="section-view clip-status" role="status">
+        This passage is unavailable in the saved webpage.
+      </div>
+    )
+  return <PdfSection {...props} />
+}
+
+function WebSection(props: SectionProps & { range: { start: number; end: number } }) {
+  const { scroll, id } = usePane(props)
+  // A paragraph may fill multiple screens. On first opening, reveal the
+  // selected words. A reopened card resumes its own scroll position.
+  const initial =
+    props.initial.x === undefined && props.highlight.boxes?.length ? props.highlight : props.initial
+  return (
+    <div
+      className={
+        'section-frame web-section' + (props.highlight.kind === 'passage' ? ' passage-frame' : '')
+      }
+    >
+      <WebViewer {...props} side initial={initial} scroller={scroll} id={id} />
+      <SectionScrollbar owner={scroll} target={id} label={props.highlight.label} />
+    </div>
+  )
+}
+
+function PdfSection(props: SectionProps) {
   const { book, highlight } = props
   const ready = book.ready || book.sheets.every((sheet) => sheet.indexed)
   const slices = useMemo(() => {
@@ -55,7 +87,7 @@ export function SectionView(props: SectionProps) {
   return <Content {...props} slices={slices} initial={initial} />
 }
 
-function usePane(props: ContentProps) {
+function usePane(props: SectionProps) {
   const id = useId()
   const events = useRef(props)
   events.current = props
@@ -460,6 +492,8 @@ function SectionScrollbar({
     const observer = new ResizeObserver(sync)
     observer.observe(el)
     observer.observe(track.current!)
+    const article = el.querySelector('.web-content')
+    if (article) observer.observe(article)
     el.addEventListener('scroll', sync)
     return () => {
       observer.disconnect()

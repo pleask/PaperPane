@@ -232,7 +232,7 @@ export function useStack(
   }
   function add(p: Paper, t: Place, q = '') {
     if (p.ready && (t.kind === 'section' || t.kind === 'appendix')) t = sectionDestination(p, t)
-    const fresh = stamp(p, t, q, Math.max(0, t.y - 0.022))
+    const fresh = stamp(p, t, q, p.web ? t.y : Math.max(0, t.y - 0.022))
     const request = { book: p, to: t, excerpt: q }
     if (t.kind === 'citation') {
       fresh.citation = { from: p.id, ref: t }

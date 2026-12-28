@@ -1,6 +1,6 @@
 import { _electron as electron } from 'playwright'
 import { resolve, join } from 'node:path'
-import { mkdtemp, mkdir, copyFile, readFile, readdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, copyFile, readFile, readdir, writeFile, rm } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
@@ -25,6 +25,14 @@ const pageHTML =
   tracker +
   '")</script>' +
   '<main><h1>The offline article</h1><p id=target>Interesting words in this passage are visible offline, including <strong>important details.</strong></p>' +
+  '<p><a href="#end">Jump to the final annotation</a></p>' +
+  '<p id="long">' +
+  'This paragraph wraps to fit the reader while its font stays the same size. '.repeat(8) +
+  '</p><table><tr><th>Group</th><th>Count</th></tr><tr><td>Control</td><td>24</td></tr></table>' +
+  '<table id="wide"><tr>' +
+  Array.from({ length: 18 }, (_, i) => '<td>Measurement' + i + '</td>').join('') +
+  '</tr></table>' +
+  '<p><a href="javascript:alert(1)">Untrusted link</a></p>' +
   '<img src="' +
   tracker +
   '" onerror="fetch(this.src)"><iframe src="' +
@@ -162,19 +170,191 @@ try {
     assert.equal(JSON.parse(saved).notes[0].text, 'Folder comment with rapidly typed text')
     await page.locator('.note-done').click()
     await open(html)
-    await doc.locator('.textLayer span').filter({ hasText: 'Interesting words' }).first().waitFor()
+    const web = page.locator('.mainview.web-view[data-ready=true]')
+    const article = web.locator('.web-content')
+    const paragraph = article.locator('[data-pp-anchor="long"]')
+    const target = article.locator('[data-pp-anchor="target"]')
+    const end = article.locator('[data-pp-anchor="end"]')
+    await target.getByText('important details.', { exact: true }).waitFor()
+    assert.match(await target.innerText(), /Interesting words/)
+    await article.getByRole('cell', { name: '24' }).waitFor()
+    assert.equal(await web.locator('.textLayer, .page, canvas').count(), 0)
+    assert.equal(
+      await article
+        .locator(
+          'iframe, script, form, input, link, style, [onerror], [onclick], img[src^="http"], a[href^="javascript:"], #target',
+        )
+        .count(),
+      0,
+    )
+    assert.equal(await article.locator('a[href="https://example.com/explain"]').count(), 60)
     await pins.first().waitFor()
-    await pins.first().hover()
+    assert.equal(await pins.count(), 2)
+    // The same text wraps into more lines in a narrow window. Resizing a
+    // printed PDF would shrink each glyph and keep the line breaks fixed.
+    const layout = async () =>
+      paragraph.evaluate((p) => ({
+        height: p.getBoundingClientRect().height,
+        font: getComputedStyle(p).fontSize,
+      }))
+    const resize = async (width) =>
+      instance.evaluate(({ BrowserWindow }, width) => {
+        const win = BrowserWindow.getAllWindows().find(
+          (w) => !w.isDestroyed() && w.webContents.getURL().includes('index.html'),
+        )
+        if (!win || win.isVisible()) throw Error('Expected a hidden reader')
+        win.setSize(width, 816)
+      }, width)
+    const wide = await layout()
+    await resize(890)
+    await page.waitForFunction(
+      (height) =>
+        document.querySelector('.web-content [data-pp-anchor="long"]')?.getBoundingClientRect().height >
+        height,
+      wide.height,
+    )
+    assert.equal((await layout()).font, wide.font)
+    assert.ok(await web.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    for (const scheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.waitForFunction((scheme) => {
+        const text = document.querySelector('.mainview .web-content [data-pp-anchor="long"]')
+        if (!text) return false
+        const brightness = (colour) =>
+          colour
+            .match(/[0-9.]+/g)
+            .slice(0, 3)
+            .reduce((a, b) => a + Number(b), 0) / 3
+        let parent = text
+        while (parent && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)')
+          parent = parent.parentElement
+        if (!parent) return false
+        const contrast =
+          brightness(getComputedStyle(text).color) - brightness(getComputedStyle(parent).backgroundColor)
+        return scheme === 'dark' ? contrast > 100 : contrast < -100
+      }, scheme)
+      if (scheme === 'dark') {
+        const colour = () => web.evaluate((el) => getComputedStyle(el).backgroundColor)
+        const dark = await colour()
+        const toggle = async () => {
+          await page.locator('.titlebutton').click()
+          await page.getByRole('menuitemcheckbox', { name: 'Keep original page colours' }).click()
+        }
+        await toggle()
+        assert.equal(await colour(), 'rgb(255, 255, 255)')
+        assert.equal(
+          await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),
+          'dark',
+        )
+        await toggle()
+        assert.equal(await colour(), dark)
+      }
+    }
+    const beforeJump = page.url()
+    await article.locator('a[href="https://example.com/explain"]').first().click()
+    const confirm = page.getByRole('dialog', { name: 'Open external link?' })
+    await confirm.getByText('https://example.com/explain', { exact: true }).waitFor()
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await article.locator('a[href="#end"]').click()
+    await page.waitForFunction(() => {
+      const view = document.querySelector('.mainview.web-view')
+      const box = view?.querySelector('[data-pp-anchor="end"]')?.getBoundingClientRect()
+      return (
+        box &&
+        view.scrollTop > view.clientHeight &&
+        box.top >= view.getBoundingClientRect().top &&
+        box.bottom <= view.getBoundingClientRect().bottom + 1
+      )
+    })
+    assert.equal(page.url(), beforeJump)
+    const tailPin = web.getByRole('button', { name: /At the bottom of this page/ })
+    const targetPin = web.getByRole('button', { name: /On a web paragraph/ })
+    const checkPin = async (pin, element) => {
+      const r = await pin.boundingBox()
+      const text = await element.boundingBox()
+      assert.ok(
+        r && text && r.y + r.height >= text.y - 8 && r.y <= text.y + text.height + 8,
+        'The marker follows its source paragraph after reflow',
+      )
+    }
+    await checkPin(tailPin, end)
+    await resize(1440)
+    await page.waitForFunction(
+      (height) =>
+        document.querySelector('.mainview .web-content [data-pp-anchor="long"]').getBoundingClientRect()
+          .height <= height,
+      wide.height,
+    )
+    await web.evaluate((el) => {
+      el.scrollTop = 0
+    })
+    await checkPin(targetPin, target)
+    await page.locator('.toolbar button[aria-label^="Find"]').first().click()
+    // Find must reveal the matching cell as well as scrolling the article.
+    await page.locator('.drawer input').fill('Measurement16')
+    await page.locator('.drawer .navrow').filter({ hasText: 'Measurement16' }).first().waitFor()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => {
+      const table = document.querySelector('.mainview [data-pp-anchor="wide"]')
+      const mark = document.querySelector('.mainview .mark')?.getBoundingClientRect()
+      const bounds = table?.getBoundingClientRect()
+      return (
+        table?.scrollLeft > 0 &&
+        mark?.width > 0 &&
+        mark.left >= bounds.left &&
+        mark.right <= bounds.right
+      )
+    })
+    await page.locator('.drawer input').fill('Another annotation')
+    await page.locator('.drawer .navrow').filter({ hasText: 'Another annotation' }).first().waitFor()
+    await page.keyboard.press('Enter')
+    await web.locator('.mark').first().waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.drawer').waitFor({ state: 'hidden' })
+    await target.scrollIntoViewIfNeeded()
+    const { start, finish } = await target.evaluate((el) => {
+      const selection = document.createRange()
+      selection.selectNodeContents(el)
+      const lines = Array.from(selection.getClientRects())
+      const first = lines[0],
+        last = lines.at(-1)
+      return {
+        start: [first.left + 1, first.top + first.height / 2],
+        finish: [last.right, last.top + last.height / 2],
+      }
+    })
+    await page.mouse.move(...start)
+    await page.mouse.down()
+    await page.mouse.move(...finish, { steps: 18 })
+    await page.mouse.up()
+    await page.locator('.selection').getByRole('button', { name: 'Add to sidebar' }).click()
+    const kept = page.locator('.stack-item[data-kind="passage"]')
+    const excerpt = kept.locator('.section-view .web-content')
+    await excerpt.locator('strong').waitFor()
+    assert.equal(await excerpt.innerText(), await target.innerText())
+    assert.ok((await excerpt.boundingBox()).height > 10)
+    await kept.locator('.stack-remove').click()
+    await kept.waitFor({ state: 'detached' })
+    const handle = await web.locator('.margin-handle[data-edge="right"]').boundingBox()
+    const text = await target.boundingBox()
+    await page.mouse.click(handle.x + handle.width / 2, text.y + 15)
+    await page.locator('.selection').getByRole('button', { name: 'Add to sidebar' }).waitFor()
+    assert.match(await page.evaluate(() => window.getSelection().toString()), /^Interesting words/)
+    await page
+      .locator('.selection')
+      .getByRole('button', { name: /Close explanation|Cancel explanation/ })
+      .click()
+    await targetPin.hover()
     await tip.getByText('On a web paragraph').waitFor()
     await page.mouse.wheel(0, 45)
     await tip.waitFor({ state: 'hidden' })
-    await pins.first().click()
+    await targetPin.click()
     await page.getByText('On a web paragraph', { exact: true }).waitFor()
     await shot('snapshot-reader')
     await page.locator('.note-back').click()
     await page.getByText('At the bottom of this page', { exact: true }).waitFor()
     const tail = page.locator('.note-result').filter({ hasText: 'At the bottom of this page' })
-    assert.doesNotMatch(await tail.innerText(), /p\. 1\b/)
+    assert.doesNotMatch(await tail.innerText(), /p\. \d+\b/)
     await privacy.check()
     await menu('New note')
     await entry.fill('A comment on the saved website')
@@ -204,7 +384,7 @@ try {
     assert.equal(leaks, 0)
     assert.deepEqual(errors, [])
     console.log(
-      'Verified PDF coordinates, two-page web anchors, unplaced notes, private notes, portable saves, network isolation and unchanged originals.',
+      'Verified PDF coordinates, native HTML reflow, fragment links, colour preferences, wide tables, margin selection, web anchors, unplaced notes, private notes, portable saves, network isolation and unchanged originals.',
     )
   } catch (error) {
     await shot('companions-fail')

@@ -105,6 +105,12 @@ const [result] = await packager({
         LSHandlerRank: 'Alternate',
         LSItemContentTypes: ['com.adobe.pdf'],
       },
+      {
+        CFBundleTypeName: 'Saved webpage',
+        CFBundleTypeRole: 'Viewer',
+        LSHandlerRank: 'Alternate',
+        LSItemContentTypes: ['public.html'],
+      },
     ],
     NSHighResolutionCapable: true,
     NSHumanReadableCopyright: 'PaperPane · Mac beta',

@@ -30,7 +30,11 @@ npm run test:theme
 npm run test:native
 ```
 
-The UI tests intercept network requests and use test data. The selection tests cover local explanations, linked papers, verified web excerpts, cancellation, privacy preferences and follow-ups on pinned sources. The theme suite checks contrast in light and dark appearances. The reader tests also compare figure colours before and after a live theme change. The native suite runs in a hidden Electron window with temporary reading state. Screenshots and local build files belong under `work/`. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
+The UI tests intercept network requests and use test data. The selection tests cover local explanations, linked papers, verified web excerpts, cancellation, privacy preferences and follow-ups on pinned sources. The theme suite checks contrast in light and dark appearances. The reader tests also compare figure colours before and after a live theme change. The native suite runs in hidden Electron windows with temporary reading state. It tests a mix of PDF and HTML tabs, independent sidebars, document updates and annotated snapshots. The snapshot test also checks that a saved page cannot contact a local server.
+
+`desktop/snapshot.cjs` parses a saved webpage offline in an isolated Electron session. The renderer receives an allowlisted tree of text, markup and embedded images. `src/webDocument.ts` indexes logical paragraphs and `src/webGeometry.ts` locates selections and highlights after reflow. `src/documentTabs.tsx` manages tab order and keeps only the active workspace attached to the window.
+
+Screenshots and local build files belong under `work/`. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
 
 Two optional tests use a developer’s ChatGPT plan. `npm run test:terra` searches for a public paper. `npm run test:definitions` times explanations for highlights in the guide after a build.
 

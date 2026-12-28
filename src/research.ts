@@ -5,7 +5,7 @@ import { native, explain } from './platform.ts'
 import { backgroundPaper, safeCitationTitle } from './references.ts'
 import { titleKey } from '../desktop/publications.mjs'
 import { resolveCitation, type CitationOptions } from './resolveCitation.ts'
-import { evidenceFor, labels, refsFor, type Evidence } from './evidence.ts'
+import { evidenceFor, labels, refsFor, webSelectionEvidence, type Evidence } from './evidence.ts'
 import { visualEvidence } from './visualEvidence.ts'
 import { regionItem } from './cardEvidence.ts'
 import type {
@@ -111,6 +111,7 @@ function anchorEvidence(book: Paper, study: Research): Evidence | undefined {
   if (!at || !box) return
   const sheet = book.sheets[at.page]
   if (!sheet) return
+  if (book.web) return webSelectionEvidence(book, at)
   const center = box.x + box.w / 2,
     lo = Math.max(0, box.y - 0.078),
     hi = Math.min(1, (at.boxes?.at(-1)?.y ?? box.y) + 0.085)
@@ -333,7 +334,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       to,
       text,
       section,
-      source: ref ? sourceName(ref, paper) : doc?.name || 'This paper',
+      source: ref ? sourceName(ref, paper) : doc?.name || (paper?.web ? 'This webpage' : 'This paper'),
       title: ref?.paperTitle || doc?.title || paperTitle(paper ?? book),
     }
     const linked = [

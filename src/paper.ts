@@ -1,4 +1,5 @@
-import { generalNote, importedNote, markerURL, type FolderNotes, type Imported } from './folderNotes.ts'
+import { generalNote, importedNote, type FolderNotes, type Imported } from './folderNotes.ts'
+import { WebDocument } from './webDocument.ts'
 import type { Note } from './notes.ts'
 import { sectionHeadings } from './sections.ts'
 import { clipBounds } from './clips.ts'
@@ -72,7 +73,12 @@ export class Paper {
   notice?: string
   imported: Note[] = []
   private sourceNotes?: Imported
-  pdf: PDFDocumentProxy
+  web?: WebDocument
+  private document?: PDFDocumentProxy
+  get pdf() {
+    if (!this.document) throw Error('This saved webpage has no PDF pages.')
+    return this.document
+  }
   sheets: Sheet[] = []
   outline: Place[] = []
   places: Place[] = []
@@ -84,8 +90,8 @@ export class Paper {
   })
   stopped = false
   ready = false
-  private constructor(pdf: PDFDocumentProxy, file: Source) {
-    this.pdf = pdf
+  private constructor(file: Source, pdf?: PDFDocumentProxy) {
+    this.document = pdf
     this.id = file.id
     this.name = file.name
     this.title = file.title || file.name.replace(/\.(pdf|html?)$/i, '')
@@ -98,6 +104,17 @@ export class Paper {
     this.localCopy = Boolean(file.localCopy)
   }
   static async open(file: Source) {
+    if (file.snapshot) {
+      const book = new Paper(file)
+      const web = new WebDocument(file.data)
+      book.web = web
+      book.sheets = [web.sheet]
+      book.outline = web.outline
+      book.places = [...web.outline, ...web.citations].sort(inOrder)
+      book.destinations = new Map(web.anchors)
+      for (const heading of web.outline) if (heading.key) book.destinations.set(heading.key, heading)
+      return book
+    }
     const task = getDocument({
       data: file.data,
       standardFontDataUrl: base('standard_fonts'),
@@ -118,7 +135,7 @@ export class Paper {
       if (task.destroyed) throw Error('Unlock this PDF before opening it in PaperPane.')
       throw e
     }
-    const book = new Paper(pdf, file)
+    const book = new Paper(file, pdf)
     const [first, meta, labels] = await Promise.all([
       pdf.getPage(1),
       pdf.getMetadata().catch(() => null),
@@ -136,18 +153,17 @@ export class Paper {
       indexed: false,
       label: labels?.[i] || String(i + 1),
     }))
-    const general = generalNote(book, file.imported?.general)
-    if (general) book.imported.push(general)
     return book
   }
   async close() {
     this.stopped = true
     this.textReady()
-    await this.pdf.loadingTask.destroy().catch(() => {})
+    await this.document?.loadingTask.destroy().catch(() => {})
   }
   async resolve(dest: RawDest): Promise<Place | undefined> {
     if (!dest) return
     if (typeof dest === 'string' && this.destinations.has(dest)) return this.destinations.get(dest)
+    if (this.web) return
     const raw = typeof dest === 'string' ? await this.pdf.getDestination(dest) : dest
     if (!Array.isArray(raw) || !raw.length) return
     const page =
@@ -176,7 +192,25 @@ export class Paper {
   }
   async scan(onUpdate: () => void) {
     try {
-      await this.scanDocument(onUpdate)
+      if (this.stopped) return
+      const general = generalNote(this, this.sourceNotes?.general)
+      if (general) this.imported.push(general)
+      if (this.web) {
+        for (const mark of this.sourceNotes?.marks ?? []) {
+          const boxes = this.web.locate(mark.quote, mark.key)
+          if (!boxes) continue
+          const note = importedNote(this, mark, 0, boxes)
+          if (note) this.imported.push(note)
+        }
+      } else {
+        await this.scanDocument(onUpdate)
+        if (this.stopped) return
+        this.enrich()
+      }
+      this.unplacedNotes()
+      this.index = new PassageIndex(this.sheets)
+      this.ready = true
+      onUpdate()
     } finally {
       this.textReady()
     }
@@ -251,6 +285,8 @@ export class Paper {
     for (const to of this.destinations.values()) {
       if (to.kind === 'footnote' && !to.regions) Object.assign(to, pagePlace(to.page, to.y))
     }
+  }
+  private unplacedNotes() {
     // Preserve comments whose selectors no longer resolve, without guessing
     // a page or placing an annotation beside the wrong paragraph.
     if (this.sourceNotes) {
@@ -271,10 +307,6 @@ export class Paper {
       }
       this.sourceNotes = undefined
     }
-    this.enrich()
-    this.index = new PassageIndex(this.sheets)
-    this.ready = true
-    onUpdate()
   }
   private async pageIndex(n: number, sheet: Sheet) {
     const p = await this.pdf.getPage(n + 1),
@@ -286,14 +318,8 @@ export class Paper {
       p.getAnnotations({ intent: 'display' }).catch(() => []),
     ])
     if (this.sourceNotes?.marks.length) {
-      // Chromium emits a link rectangle at the first printable line of a
-      // marked HTML element. PDF annotations use Zotero's native page space.
       for (const mark of this.sourceNotes.marks) {
-        let bounds = mark.page === n ? mark.rects : undefined
-        if (this.snapshot && mark.selector) {
-          const link = ann.find((a) => a.url === markerURL + mark.key && a.rect)
-          if (link) bounds = [link.rect]
-        }
+        const bounds = mark.page === n ? mark.rects : undefined
         if (!bounds?.length) continue
         const note = importedNote(
           this,
@@ -315,7 +341,9 @@ export class Paper {
     sheet.rows = makeRows(words)
     const links = await Promise.all(
       ann
-        .filter((a) => a.subtype === 'Link' && a.rect && !a.url?.startsWith(markerURL))
+        .filter(
+          (a) => a.subtype === 'Link' && a.rect && !a.url?.startsWith('https://paperpane.invalid/mark/'),
+        )
         .slice(0, 1800)
         .map(async (a) => {
           const r = rect(v, a.rect)
@@ -414,6 +442,7 @@ export class Paper {
   }
   // In many LaTeX papers the figure destination lands on the caption below the artwork.
   async frame(to: Place): Promise<number> {
+    if (this.web) return to.y
     if (['table', 'figure', 'equation'].includes(to.kind) && this.sheets[to.page]?.indexed) {
       const { y } = await clipBounds(this, to)
       return Math.max(0, y - 0.01)

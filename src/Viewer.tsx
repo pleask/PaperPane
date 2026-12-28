@@ -1,3 +1,4 @@
+import { WebPeek, WebViewer } from './WebViewer.tsx'
 import { useNoteHints } from './NotePreview.tsx'
 import type { LinkedPlace } from './noteJump.ts'
 import {
@@ -349,6 +350,9 @@ export type ViewerProps = Events & {
   full?: boolean
 }
 export function Viewer(props: ViewerProps) {
+  return props.book.web ? <WebViewer {...props} /> : <PdfViewer {...props} />
+}
+function PdfViewer(props: ViewerProps) {
   const { book, zoom, initial, highlight, side, version, ref } = props
   const viewer = useId()
   const events = useRef(props)
@@ -378,6 +382,7 @@ export function Viewer(props: ViewerProps) {
   useLayoutEffect(() => {
     const s = scroll.current!
     const onsize = () => {
+      if (!s.isConnected) return
       const w = s.clientWidth,
         h = s.clientHeight
       if (w > 0 && h > 0) setSize((old) => (old.w === w && old.h === h ? old : { w, h }))
@@ -401,7 +406,7 @@ export function Viewer(props: ViewerProps) {
   // event on a later frame. Read the element when a card is about to fold.
   function measure(): Anchor {
     const s = scroll.current
-    if (!s || !size.w) return at.current
+    if (!s?.isConnected || !size.w || !s.clientWidth || !s.clientHeight) return at.current
     let n = 0
     while (n < pages.length - 1 && pages[n + 1].top <= s.scrollTop + pageMargin + 1) n++
     const page = pages[n],
@@ -410,7 +415,7 @@ export function Viewer(props: ViewerProps) {
   }
   function update() {
     const s = scroll.current
-    if (!s || !size.w) return
+    if (!s?.isConnected || !size.w || !s.clientWidth || !s.clientHeight) return
     at.current = measure()
     const n = at.current.page
     let end = n
@@ -421,7 +426,7 @@ export function Viewer(props: ViewerProps) {
   }
   function jump(pos: Pos, previousHeight?: number) {
     const s = scroll.current
-    if (!s || !size.w) {
+    if (!s?.isConnected || !size.w || !s.clientWidth || !s.clientHeight) {
       // A note can arrive during first layout, before the observer measures us.
       at.current = { ...pos, span: at.current.span }
       return
@@ -589,6 +594,7 @@ export function Viewer(props: ViewerProps) {
 }
 
 export function Peek({ data }: { data: Hover }) {
+  if (data.book.web) return <WebPeek data={data} />
   if (['footnote', 'figure', 'table', 'equation'].includes(data.to.kind))
     return <ClipPreview key={data.book.id + '/' + loc(data.to)} {...data} />
   return <PagePeek data={data} />

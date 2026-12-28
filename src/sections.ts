@@ -6,6 +6,7 @@ type Book = {
   places?: Place[]
   outline?: Place[]
   ready?: boolean
+  web?: { rowAt(y: number): number }
 }
 
 // Each slice is a rectangle in the original PDF. One page can contribute a
@@ -289,10 +290,12 @@ function layout(book: Book): Layout {
 }
 
 export function sectionHeadings(book: Book): Place[] {
+  if (book.web) return book.outline ?? []
   return layout(book).headings.map((h) => h.to)
 }
 
 export function sectionAt(book: Book, point: Pos): Place | undefined {
+  if (book.web) return book.outline?.findLast((h) => h.y <= point.y)
   const { parts, headings } = layout(book)
   const part = partAt(parts, point)
   return headings.findLast((h) => h.part < part || (h.part === part && h.to.y <= point.y + 0.002))?.to
@@ -309,6 +312,7 @@ export function columnAt(book: Book, point: Pos) {
 // in turn. Keep the file's ordering within a column (including maths), but
 // prevent a search passage from continuing into a different column.
 export function readingColumns(book: Book, page: number): Row[][] {
+  if (book.web) return [book.sheets[page].rows]
   const cols = layout(book).parts.filter((p) => p.page === page)
   const rows = book.sheets[page].rows
   if (cols.length < 2) return [rows]
@@ -319,6 +323,7 @@ export function readingColumns(book: Book, page: number): Row[][] {
 }
 
 export function sectionDestination(book: Book, to: Place): Place {
+  if (book.web) return to
   const { parts, keys } = layout(book)
   return (to.key && keys.get(to.key)?.to) || locate(parts, to)?.to || to
 }
@@ -363,7 +368,37 @@ export function passageSlices(book: Book, to: Place): SectionSlice[] {
   return slices
 }
 
+// HTML rows represent document blocks. A section ends at the next heading
+// of equal or higher rank, even if two headings fall a tiny fraction of the
+// way apart in a long article. Keep the sidebar and its Ask context in sync.
+export function webRange(book: Book, to: Place) {
+  const web = book.web
+  const count = book.sheets[0]?.rows.length
+  if (!web || !count || to.page !== 0 || to.layout === 'unplaced') return
+  const start = web.rowAt(to.y)
+  if (to.kind === 'section' || to.kind === 'appendix') {
+    const next = book.outline?.find((h) => h.y > to.y && (h.depth ?? 0) <= (to.depth ?? 0))
+    return { start, end: next ? web.rowAt(next.y) : count }
+  }
+  // Include each paragraph touched by a selection, regardless of line wrapping.
+  let first = start,
+    last = start
+  for (const box of to.boxes ?? []) {
+    first = Math.min(first, web.rowAt(box.y))
+    last = Math.max(last, web.rowAt(box.y + box.h / 2))
+  }
+  return { start: first, end: last + 1 }
+}
+
 export function sectionSlices(book: Book, to: Place): SectionSlice[] {
+  if (book.web) {
+    const range = webRange(book, to)
+    if (!range) return []
+    const { start, end } = range
+    const rows = book.sheets[0].rows
+    const rect = { x: 0, y: start / rows.length, w: 1, h: (end - start) / rows.length }
+    return [{ page: 0, rect, rows: rows.slice(start, end) }]
+  }
   const { parts, headings, keys } = layout(book)
   const start = (to.key && keys.get(to.key)) || locate(parts, to)
   if (!start) return []

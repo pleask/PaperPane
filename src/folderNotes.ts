@@ -32,7 +32,6 @@ export type Imported = {
     selector?: string
   }[]
 }
-export const markerURL = 'https://paperpane.invalid/mark/'
 export function folderId(source: string, owner: string, uuid: string) {
   return ['folder', source, owner, uuid].join('/')
 }
@@ -44,14 +43,33 @@ const sourceFields = (book: Paper) => ({
   title: book.title,
   sourceContent: book.contentId,
 })
+// A reflowed article has no correspondence to the old printed page bounds.
+// Recover old annotations only at unique quotations. Keep the original
+// coordinates on unplaced notes, so a future match is still possible.
+export function webLocation(book: Paper, to: Note['to'], quote: string, line?: string): Note['to'] {
+  if (!book.web || to.layout === 'html') return to
+  const boxes = book.web.locate(quote || line || '')
+  if (!boxes?.length) return { ...to, layout: 'unplaced' }
+  const { x, y } = boxes[0]
+  return {
+    kind: quote ? 'passage' : 'page',
+    label: 'Saved webpage',
+    page: 0,
+    layout: 'html',
+    x,
+    y,
+    ...(quote ? { boxes } : {}),
+  }
+}
 export function folderItems(book: Paper): Note[] {
   const folder = book.folder
   if (!folder) return []
   return folder.notes
-    .filter((n) => n.to.page < book.sheets.length)
+    .filter((n) => book.web || n.to.page < book.sheets.length)
     .map(({ id, owner, mine, author, ...n }) => ({
       ...sourceFields(book),
       ...n,
+      to: webLocation(book, n.to, n.quote),
       id: folderId(book.id, owner, id),
       origin: { kind: 'folder', author, readOnly: !mine || !folder.writable, owner, uuid: id },
     }))
@@ -101,6 +119,7 @@ export function importedNote(
     updated: mark.updated,
     to: {
       kind: mark.highlight ? 'passage' : 'page',
+      ...(book.web ? { layout: 'html' } : {}),
       page,
       x,
       y,

@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import type { KeyboardEvent, RefObject } from 'react'
 import { Bold, Italic, List, ListChecks, Code, Heading2, Eye, PencilLine } from 'lucide-react'
 import { Icon } from './widgets.tsx'
 import { shorten } from './core.ts'
@@ -66,6 +66,7 @@ export function NoteText({
 }
 
 export function NoteField({
+  area,
   value,
   change,
   done,
@@ -77,8 +78,8 @@ export function NoteField({
   done: () => void
   preview: boolean
   toggle: () => void
+  area: RefObject<HTMLTextAreaElement | null>
 }) {
-  const area = useRef<HTMLTextAreaElement>(null)
   function insert(start: number, end: number, text: string, from: number, to = from) {
     const input = area.current
     if (!input) return

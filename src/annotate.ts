@@ -74,6 +74,7 @@ export function pageAnnotations(notes: Note[], view: View) {
 }
 
 export async function documentAnnotations(book: Paper, notes: Note[]) {
+  if (book.web) return []
   const byPage = new Map<number, Note[]>()
   for (const n of notes) {
     if (n.deleted || n.source !== book.id) continue

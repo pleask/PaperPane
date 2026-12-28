@@ -1,5 +1,5 @@
 import { useNoteHints } from './NotePreview.tsx'
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -56,6 +56,9 @@ export type NotebookSession = {
   expanded?: boolean
   caret?: { id: string; start: number; end: number; top: number }
 }
+// Every tab shares the same local note store. Keep one revision map so
+// refreshing a tab cannot overwrite revisions learned in another.
+const revisions = stored<Record<string, string>>('noteVersions', {})
 const keyFor = (source: Paper) => 'save-beside-' + source.folder?.scope
 const touch = (note: Note, patch: Partial<Note>) => ({ ...note, ...patch, updated: Date.now() })
 export function useNotebook(
@@ -67,6 +70,7 @@ export function useNotebook(
   tell: (message: string) => void,
 ) {
   const state = useNotes()
+  const editor = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (state.error && state.ready)
       tell('A note couldn’t be saved. Open Notes to retry before closing PaperPane.')
@@ -81,7 +85,7 @@ export function useNotebook(
     const previous = session.current
     session.current = { book: book.id, panel, expanded }
     if (panel?.mode !== 'edit') return
-    const field = document.querySelector<HTMLTextAreaElement>('.note-entry')
+    const field = editor.current
     const id = panel.initial.id
     if (field && previous.caret?.id === id && previous.book === book.id) {
       const { start, end, top } = previous.caret
@@ -89,7 +93,7 @@ export function useNotebook(
       field.scrollTop = top
     }
     return () => {
-      const input = document.querySelector<HTMLTextAreaElement>('.note-entry')
+      const input = editor.current ?? field
       if (input)
         session.current.caret = {
           id,
@@ -101,7 +105,6 @@ export function useNotebook(
   }, [panel, expanded, book.id, session])
   // Keep the identity at capture time and the latest revision separately.
   // Rebuilding a PDF should not forget notes on an unchanged older copy.
-  const [revisions] = useState(() => stored<Record<string, string>>('noteVersions', {}))
   useEffect(() => {
     if (!state.ready) return
     let changed = false
@@ -204,7 +207,10 @@ export function useNotebook(
           !n.deleted &&
           n.quote === quote &&
           n.to.page === to.page &&
-          Math.abs(n.to.y - to.y) < 0.003,
+          (source.web
+            ? source.web.rowAt(n.to.y) === source.web.rowAt(to.y) &&
+              n.to.boxes?.[0]?.x === to.boxes?.[0]?.x
+            : Math.abs(n.to.y - to.y) < 0.003),
       )
     if (existing) {
       if (highlight) tell('This passage is already highlighted.')
@@ -255,6 +261,7 @@ export function useNotebook(
     else close()
   }
   return {
+    editor,
     panel,
     state,
     visible,
@@ -315,6 +322,8 @@ async function copyNotes(items: Note[], tell: (text: string) => void) {
   }
 }
 function SourceLink({ note, other, go }: { note: Note; other: boolean; go: () => void }) {
+  if (note.to.layout === 'unplaced')
+    return <span className="note-credit">Original position unavailable</span>
   return (
     <button className="note-source" title={'Show in ' + note.title} onClick={go}>
       <span>
@@ -419,14 +428,11 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
   }
   const inPaper = items.filter((n) => n.source === book.id && !n.origin?.unplaced)
   async function exportPdf() {
-    if (!native?.exportAnnotations || exporting || !inPaper.length) return
+    if (book.web || !native?.exportAnnotations || exporting || !inPaper.length) return
     setExporting(true)
     try {
       const bytes = await annotatedCopy(book, inPaper)
-      const ok = await native.exportAnnotations(
-        book.snapshot ? book.title : book.name.replace(/\.pdf$/i, ''),
-        bytes,
-      )
+      const ok = await native.exportAnnotations(book.name.replace(/\.pdf$/i, ''), bytes)
       if (ok)
         tell(
           'Saved a copy of the PDF with ' +
@@ -568,6 +574,7 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
           )}
         </div>
         <NoteField
+          area={nb.editor}
           value={note.text}
           change={(text) => change({ text })}
           done={finish}
@@ -728,7 +735,7 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
                 value={order}
                 onChange={(e) => sort(e.target.value as NoteOrder)}
               >
-                <option value="page">Page order</option>
+                <option value="page">{book.web ? 'Reading order' : 'Page order'}</option>
                 <option value="recent">Recently edited</option>
               </select>
               <ChevronDown size={11} />
@@ -816,7 +823,11 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
         {!items.length && <div className="note-empty">{empty()}</div>}
       </div>
       <div className="note-bottom">
-        {native?.exportAnnotations && scope === 'paper' && !removed && inPaper.length > 0 ? (
+        {!book.web &&
+        native?.exportAnnotations &&
+        scope === 'paper' &&
+        !removed &&
+        inPaper.length > 0 ? (
           <button
             className="tlink"
             disabled={exporting}

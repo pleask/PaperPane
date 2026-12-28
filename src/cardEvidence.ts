@@ -103,8 +103,9 @@ function viewport(book: Paper, card: Card): SectionSlice[] {
       : Math.min(0.55, 1 - y)
   const scale = sheet.height / sheet.width
   const margin = card.text || card.full ? 0 : 0.066
-  const left = card.text ? 0 : clamp(x + margin)
-  const width = card.text ? 1 : Math.min(1 - left, (1 - 2 * margin) / Math.max(card.zoom || 1, 1))
+  const left = card.text || book.web ? 0 : clamp(x + margin)
+  const width =
+    card.text || book.web ? 1 : Math.min(1 - left, (1 - 2 * margin) / Math.max(card.zoom || 1, 1))
   const slices: SectionSlice[] = []
   let end = y + span
   for (let i = page; i < book.sheets.length && end > 0; i++) {
@@ -113,7 +114,13 @@ function viewport(book: Paper, card: Card): SectionSlice[] {
     const height = current.height / current.width / scale
     const rect = { x: left, w: width, y: top, h: clamp(end / height) - top }
     if (rect.h > 0 && rect.w > 0)
-      slices.push({ page: i, rect, rows: current.rows.filter((r) => inside(r, rect)) })
+      slices.push({
+        page: i,
+        rect,
+        rows: current.rows.filter((r) =>
+          book.web ? r.y + r.h > top && r.y < top + rect.h : inside(r, rect),
+        ),
+      })
     end -= height
   }
   return slices
@@ -123,6 +130,7 @@ function bounded(book: Paper, slices: SectionSlice[], section?: Place) {
   const items: Evidence[] = []
   for (const { page, rect, rows } of slices) {
     if (!rows.length) {
+      if (book.web) continue
       // In a scanned section the viewer's slice is the only available source.
       const to: Place = {
         kind: 'region',
@@ -154,7 +162,8 @@ function bounded(book: Paper, slices: SectionSlice[], section?: Place) {
         page,
         x,
         y,
-        label: 'Passage · p. ' + (page + 1),
+        label: book.web ? 'Passage' : 'Passage · p. ' + (page + 1),
+        layout: book.web ? 'html' : undefined,
         boxes: chunk.map(({ x, y, w, h }) => ({ x, y, w, h })),
       }
       const text = joinText(chunk).slice(0, excerptLimit)
@@ -218,7 +227,7 @@ export function cardEvidence(book: Paper, card: Card, query: string, limit: numb
       {
         to,
         text: focusText(text, query),
-        section: sectionAt(book, to),
+        section: to.layout === 'unplaced' ? undefined : sectionAt(book, to),
         refs: refsFor(book.sheets[to.page], to.boxes ?? []),
       },
     ]

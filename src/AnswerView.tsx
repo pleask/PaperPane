@@ -98,11 +98,15 @@ function Evidence({
           <span>{source}</span>
           {!quote && <span>{to.label}</span>}
         </button>
-        {book ? (
+        {to.layout === 'unplaced' ? (
+          <span className="evidence-page">Saved text</span>
+        ) : book ? (
           <button
             className="evidence-pdf"
-            aria-label={'Open ' + source + ' PDF at page ' + page}
-            title={'Open ' + title + ' at page ' + page + ' in the sidebar'}
+            aria-label={
+              book.web ? 'Open ' + source + ' webpage' : 'Open ' + source + ' PDF at page ' + page
+            }
+            title={'Open ' + title + (book.web ? '' : ' at page ' + page) + ' in the sidebar'}
             onClick={() => {
               // A figure's anchor can be its caption, far below the artwork.
               // Show that page from the top. For text, highlight the exact lines.
@@ -113,10 +117,10 @@ function Evidence({
               })
             }}
           >
-            p. {page} <ArrowUpRight size={12} />
+            {book.web ? 'Webpage' : 'p. ' + page} <ArrowUpRight size={12} />
           </button>
         ) : (
-          <span className="evidence-page">p. {page}</span>
+          <span className="evidence-page">{to.layout === 'html' ? 'Webpage' : 'p. ' + page}</span>
         )}
       </div>
       {open && (
@@ -153,7 +157,7 @@ function Evidence({
                     <span>{sectionName}</span>
                   </button>
                 )}
-                {printed && (
+                {printed && !book.web && (
                   <button
                     className="evidence-mode"
                     onClick={() => setPlain(!plain)}
@@ -176,8 +180,8 @@ function Evidence({
               {text && <blockquote className="clip-passage">{text}</blockquote>}
               <small>
                 {quote
-                  ? 'Reopen the PDF to see this excerpt in context.'
-                  : 'Only the extracted text is available. Reopen the PDF for the original layout.'}
+                  ? 'Reopen the document to see this excerpt in context.'
+                  : 'Only the extracted text is available. Reopen the document for the original layout.'}
               </small>
             </>
           )}

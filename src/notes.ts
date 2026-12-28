@@ -1,4 +1,4 @@
-import { attribution } from './folderNotes.ts'
+import { attribution, webLocation } from './folderNotes.ts'
 import { clamp, normal, pagePlace, shorten, type Place, type Pos, type Row } from './core.ts'
 import type { Paper } from './paper.ts'
 
@@ -44,6 +44,7 @@ export function pageNote(at: Pos): Place {
 // A margin selection is one note, even when its ink spans several PDF pages.
 // Project the geometry for the viewer and PDF export, leaving the note intact.
 export function notePages(to: Place): Place[] {
+  if (to.layout === 'unplaced') return []
   if (to.kind !== 'region' || !to.regions?.length) return [to]
   const pages = new Map<number, Place & { boxes: NonNullable<Place['boxes']> }>()
   for (const { page, rect } of to.regions) {
@@ -82,7 +83,18 @@ export function newNote(
     title: book.title,
     file: book.name,
     stamp: book.stamp,
-    to: { page, x, y, label, kind, key, boxes, regions, detail: detail?.slice(0, 1500) },
+    to: {
+      page,
+      x,
+      y,
+      label,
+      kind,
+      key,
+      boxes,
+      regions,
+      detail: detail?.slice(0, 1500),
+      ...(book.web ? { layout: 'html' } : {}),
+    },
     line: row ? { text: normal(row.text).slice(0, 95), x: row.x, y: row.y } : undefined,
     quote: quote.trim(),
     text: '',
@@ -98,6 +110,10 @@ export function newNote(
 // stored anchor intact in case a temporary draft lacks the passage.
 export function location(note: Note, book: Paper): Place {
   const { to, line } = note
+  if (book.web) {
+    const changed = note.sourceContent && note.sourceContent !== book.contentId
+    return webLocation(book, changed ? { ...to, layout: undefined } : to, note.quote, line?.text)
+  }
   if (!book.ready || note.stamp === book.stamp) return to
   const named = to.key && book.destinations.get(to.key)
   if (named && named.kind === to.kind && to.kind !== 'passage') return named
@@ -143,7 +159,12 @@ export function anchors(
   return notes.map((n) => {
     // Folder annotations are bound to this exact document, including when
     // another open file has identical bytes.
-    if (n.origin) return n
+    if (n.origin) {
+      const book = books.get(n.source)
+      if (n.origin.kind === 'folder' && book?.web && n.to.layout !== 'html')
+        return { ...n, to: webLocation(book, n.to, n.quote, n.line?.text) }
+      return n
+    }
     const source =
       books.get(n.source) ??
       opened.get(revisions[n.source]) ??
@@ -155,7 +176,7 @@ export function anchors(
     const origin = context?.id ?? n.context
     if (!source) return origin === n.context ? n : { ...n, context: origin }
     let to = n.to
-    if (source.ready && n.stamp !== source.stamp) {
+    if (source.ready && (n.stamp !== source.stamp || (source.web && n.to.layout !== 'html'))) {
       let cache = placed.get(source)
       if (!cache) placed.set(source, (cache = new WeakMap()))
       to = cache.get(n.to) ?? location(n, source)
@@ -211,7 +232,7 @@ export function findNotes(
         n.to.detail,
         n.quote,
         n.text,
-        'p. ' + (n.to.page + 1),
+        n.to.layout || n.origin?.web ? sourceLabel(n) : 'p. ' + (n.to.page + 1),
         n.colour,
         attribution(n),
         ...(n.origin?.tags || []),
@@ -246,6 +267,9 @@ export function noteLabel(n: Note) {
 }
 export function sourceLabel(n: Note, to = n.to) {
   if (n.origin?.unplaced) return n.to.label
+  if (to.layout === 'unplaced') return 'Original position unavailable'
+  if (to.layout === 'html' || n.origin?.web)
+    return ['passage', 'page'].includes(to.kind) ? 'Saved webpage' : to.label
   const last = to.kind === 'region' ? to.regions?.at(-1)?.page : undefined
   if (last !== undefined && last > to.page) return 'Pages ' + (to.page + 1) + '–' + (last + 1)
   const page = 'p. ' + (to.page + 1)

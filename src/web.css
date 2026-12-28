@@ -1,0 +1,263 @@
+.web-view.pdfscroll {
+  container-type: inline-size;
+  background: var(--elvet-content);
+  color: var(--ink);
+  min-width: 0;
+}
+.web-flow {
+  position: relative;
+  width: min(100%, 42em);
+  min-height: 100%;
+  padding: 2.45em clamp(45px, 7.5cqw, 74px) 5em;
+  margin: 0 auto;
+}
+.sideview .web-flow {
+  padding: 1.25em 20px 2.25em 35px;
+}
+.section-view .web-flow {
+  padding-block: 0.75em;
+  min-height: 0;
+}
+.web-flow .note-pin {
+  left: clamp(7px, 2.6cqw, 28px) !important;
+}
+.sideview .web-flow .note-pin {
+  left: 7px !important;
+}
+.web-margin .margin-handle {
+  top: 0;
+  height: 100%;
+  width: clamp(35px, 6.5cqw, 64px);
+}
+.web-margin [data-edge='left'] {
+  left: 0;
+}
+.web-margin [data-edge='right'] {
+  right: 0;
+}
+.sideview .web-margin [data-edge='left'] {
+  width: 30px;
+}
+.sideview .web-margin [data-edge='right'] {
+  width: 16px;
+}
+.web-flow .targetline {
+  left: 3%;
+  height: 1.3em;
+}
+
+.web-content {
+  font-family: var(--serif);
+  line-height: 1.58;
+  font-weight: 400;
+  user-select: text;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.web-content ::selection,
+.web-content::selection {
+  background: color-mix(in srgb, var(--focus) 30%, transparent);
+}
+.web-content :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--serif);
+  font-weight: 610;
+  line-height: 1.17;
+  letter-spacing: -0.025em;
+  text-wrap: pretty;
+  margin-block: 1.55em 0.6em;
+  padding: 0;
+}
+.web-content h1 {
+  font-size: 2.08em;
+  margin-top: 0.52em;
+}
+.web-content h2 {
+  font-size: 1.54em;
+}
+.web-content h3 {
+  font-size: 1.27em;
+}
+.web-content h4 {
+  font-size: 1.12em;
+}
+.web-content :is(h5, h6) {
+  font-size: 1em;
+}
+.sideview .web-content h1 {
+  font-size: 1.55em;
+}
+.sideview .web-content h2 {
+  font-size: 1.32em;
+}
+.web-content .byline {
+  font:
+    520 max(0.62em, 11px)/1.5 Inter,
+    sans-serif;
+  letter-spacing: 0.018em;
+  color: var(--dim);
+  margin-bottom: 1.35em;
+}
+.web-content p {
+  margin: 0.88em 0;
+}
+.web-content > :first-child,
+.web-content :is(header, div, article, blockquote, li) > :first-child {
+  margin-top: 0;
+}
+.web-content > :last-child,
+.web-content :is(header, div, article, blockquote, li) > :last-child {
+  margin-bottom: 0;
+}
+.web-content :is(strong, b, dt) {
+  font-weight: 650;
+}
+.web-content :is(sup, sub) {
+  font-size: 0.76em;
+  line-height: 0;
+}
+.web-content a[href] {
+  cursor: pointer;
+  color: var(--plum);
+  text-decoration: underline;
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.14em;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.web-content a[href]:hover {
+  text-decoration-color: currentColor;
+  color: var(--hover);
+}
+.web-content a[href]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.web-content hr {
+  margin: 1.85em 0;
+  border: none;
+  border-top: var(--edge);
+}
+.web-content :is(ul, ol) {
+  padding-inline-start: 1.45em;
+  margin-block: 0.75em;
+}
+.web-content li + li {
+  margin-top: 0.32em;
+}
+.web-content li::marker {
+  color: var(--dim);
+}
+.web-content dd {
+  margin-inline-start: 1.45em;
+}
+.web-content blockquote {
+  margin: 1.2em 0;
+  padding-inline-start: 1em;
+  border-inline-start: 0.16em solid var(--elvet-input-line);
+  color: color-mix(in srgb, var(--ink) 70%, var(--dim));
+}
+.web-content :is(code, pre, kbd, samp) {
+  font:
+    0.8em/1.48 ui-monospace,
+    Menlo,
+    monospace;
+  background: var(--wash);
+  border-radius: 0.26em;
+  padding: 0.12em 0.25em;
+  tab-size: 3;
+}
+.web-content pre {
+  padding: 1em;
+  white-space: pre-wrap;
+  overflow: auto;
+}
+.web-content pre :is(code, kbd, samp) {
+  font: inherit;
+  background: none;
+  padding: 0;
+}
+.web-content figure {
+  margin: 1.4em 0;
+}
+.web-content img {
+  max-width: 100%;
+  max-height: 82vh;
+  object-fit: contain;
+  height: auto;
+  vertical-align: middle;
+}
+.web-content figure img {
+  display: block;
+  margin-inline: auto;
+}
+.web-content :is(figcaption, caption) {
+  font:
+    430 0.76em/1.5 Inter,
+    sans-serif;
+  color: var(--dim);
+  margin-top: 0.7em;
+}
+.web-content :is(table, math[display='block']) {
+  display: block;
+  overflow: auto;
+  max-width: 100%;
+  margin-block: 1em;
+}
+.web-content math[display='block'] {
+  display: block math;
+}
+.web-content table {
+  font:
+    420 0.79em/1.48 Inter,
+    sans-serif;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+.web-content :is(td, th) {
+  padding: 0.5em 0.68em;
+  border: var(--edge);
+  vertical-align: top;
+  text-align: start;
+}
+.web-content th {
+  font-weight: 600;
+  background: var(--wash);
+}
+.web-content caption {
+  font-size: 0.94em;
+  text-align: start;
+  margin-block: 0 0.6em;
+}
+.web-content mark {
+  background: color-mix(in srgb, #f2c35c 46%, transparent);
+  color: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Honour the same original-colours preference as the PDF viewer. */
+  :root:not([data-dark-paper]) .web-view.pdfscroll {
+    --ink: #342a36;
+    --plum: #624571;
+    --dim: #665b6c;
+    --hover: #50375d;
+    --wash: #f3f1f5;
+    --edge: 1px solid #e1dce6;
+    background: #fff;
+    color-scheme: light;
+  }
+}
+.peek.web-peek {
+  overflow: hidden;
+  max-height: min(300px, 43vh);
+}
+.web-peek .web-content span {
+  font-size: inherit;
+  color: inherit;
+}
+.web-peek .web-content {
+  font-size: 16px;
+  max-height: 225px;
+  overflow: hidden;
+  padding: 3px 6px 16px;
+  mask-image: linear-gradient(black calc(100% - 24px), transparent);
+}

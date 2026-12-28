@@ -65,7 +65,7 @@ test('missing, ambiguous or moved notes open only the verified page with a warni
   }
 })
 
-test('a saved webpage follows its print marker and never guesses a page for an unresolved selector', () => {
+test('a saved webpage follows its annotation key and never guesses a page for an unresolved selector', () => {
   const snapshot = { ...paper, snapshot: true }
   const mark = importedNote(snapshot, { ...zotero, selector: '#part' }, 3, [rect])
   const request = { ...target, page: 0 }

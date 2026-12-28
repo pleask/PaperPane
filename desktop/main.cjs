@@ -7,7 +7,7 @@ const { pathToFileURL } = require('node:url')
 const { createHash, randomBytes } = require('node:crypto')
 const companion = require('./companion.cjs')
 const { takeLocation } = require('./note-location.cjs')
-const { printSnapshot } = require('./snapshot.cjs')
+const { prepareSnapshot } = require('./snapshot.cjs')
 const { planResearch, answerResearch } = require('./research.cjs')
 const researchers = new Map()
 const { createReader } = require('./terra-session.cjs')
@@ -72,9 +72,9 @@ function identity() {
   return owner
 }
 let window,
-  started = false,
-  watch,
-  pending = process.argv.slice(app.isPackaged ? 1 : 2).find(supported)
+  started = false
+const watched = new Map()
+const pending = new Set(process.argv.slice(app.isPackaged ? 1 : 2).filter(supported))
 const db = path.join(app.getPath('userData'), 'library.json')
 let library = []
 try {
@@ -109,8 +109,7 @@ async function read(id) {
   const data = await fsp.readFile(item.path)
   if (!html && !data.subarray(0, 1024).includes('%PDF-')) throw Error('This file is not a PDF.')
   const localCopy = path.dirname(item.path) !== path.join(app.getPath('userData'), 'Sources')
-  // Printed HTML gets a fresh PDF creation timestamp on each open. Bind notes
-  // to the immutable source bytes, never to a transient print job.
+  // The reader layout may change. Folder notes always identify the original file.
   const contentId = createHash('sha256').update(data).digest('hex')
   let imported, folder, notice
   if (localCopy) {
@@ -146,7 +145,7 @@ async function read(id) {
     )
   if (html && imported?.empty)
     throw Error('This snapshot only recorded a PDF viewer. Open the attached PDF in PaperLedge.')
-  const display = html ? await printSnapshot(data, imported) : { bytes: data }
+  const display = html ? await prepareSnapshot(data, imported) : { bytes: data }
   return {
     id,
     name: item.name,
@@ -163,9 +162,14 @@ async function read(id) {
 function send(event, payload) {
   if (window && !window.isDestroyed()) window.webContents.send(event, payload)
 }
-function stopWatching() {
-  if (watch) fs.unwatchFile(watch)
-  watch = null
+function stopWatching(id) {
+  if (id === undefined) {
+    for (const key of watched.keys()) stopWatching(key)
+    return
+  }
+  const path = watched.get(id)
+  if (path) fs.unwatchFile(path)
+  watched.delete(id)
 }
 function documentRequest(file) {
   const id = remember(file).id
@@ -177,7 +181,7 @@ function documentRequest(file) {
 }
 function openFile(f) {
   if (!started) {
-    pending = f
+    pending.add(f)
     return
   }
   if (!window) create()
@@ -212,21 +216,35 @@ if (account) {
 }
 handle('initial', () => {
   started = true
-  if (!pending) return null
-  const f = pending
-  pending = null
-  return documentRequest(f)
+  stopWatching()
+  const requests = Array.from(pending, documentRequest)
+  pending.clear()
+  return requests.length > 1 ? requests : (requests[0] ?? null)
 })
-handle('open', async () => {
+async function chooseDocuments(multiple) {
   const r = await dialog.showOpenDialog(window, {
-    title: 'Choose a paper',
+    title: multiple ? 'Open in tabs' : 'Choose a document',
     filters: [{ name: 'PDFs and saved webpages', extensions: ['pdf', 'html', 'htm'] }],
-    properties: ['openFile'],
+    properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
   })
-  if (r.canceled || !r.filePaths.length) return null
-  return read(remember(r.filePaths[0]).id)
+  return r.canceled
+    ? []
+    : r.filePaths.map((p) => {
+        const { id, name } = remember(p)
+        return { id, name }
+      })
+}
+handle('open', async () => {
+  const [file] = await chooseDocuments(false)
+  return file ? read(file.id) : null
 })
+handle('open-tabs', () => chooseDocuments(true))
+handle('close-window', () => window?.close())
 handle('drop', (f) => read(remember(f).id))
+handle('register-file', (f) => {
+  const { id, name } = remember(f)
+  return { id, name }
+})
 handle('recent', () => library.slice(0, 15).map(({ id, name }) => ({ id, name })))
 handle('read', (id) => read(id))
 function known(id, contentId) {
@@ -409,14 +427,14 @@ async function saveCopy(title, contents, pdf) {
   if (pdf) {
     const target = await fsp.realpath(result.filePath).catch(() => path.resolve(result.filePath))
     // A symlink or a second hard link may name the same source.
-    if (watch) {
-      const [a, b] = await Promise.all(
-        [watch, result.filePath].map((p) => fsp.stat(p).catch(() => null)),
-      )
-      if (a && b && a.dev === b.dev && a.ino === b.ino)
-        throw Error('Choose a new file to preserve the original PDF.')
-    }
-    const paths = new Set([watch, ...library.map((f) => f.path)].filter(Boolean))
+    const b = await fsp.stat(result.filePath).catch(() => null)
+    if (b)
+      for (const file of watched.values()) {
+        const a = await fsp.stat(file).catch(() => null)
+        if (a && a.dev === b.dev && a.ino === b.ino)
+          throw Error('Choose a new file to preserve the original PDF.')
+      }
+    const paths = new Set([...watched.values(), ...library.map((f) => f.path)])
     for (const source of paths) {
       if (path.resolve(source) === target || path.resolve(source) === path.resolve(result.filePath))
         throw Error('Choose a new file to preserve the original PDF.')
@@ -434,22 +452,32 @@ async function saveCopy(title, contents, pdf) {
   }
   return true
 }
-handle('clear', () => {
-  library = library.filter((f) => f.path === watch)
+handle('clear', (ids = []) => {
+  const keep = new Set(Array.isArray(ids) ? ids : [])
+  library = library.filter((f) => watched.has(f.id) || keep.has(f.id))
   save()
 })
+handle('unwatch', (id) => {
+  if (typeof id === 'string') stopWatching(id)
+})
 handle('watch', (id, stamp) => {
-  stopWatching()
   const item = library.find((f) => f.id === id)
   if (!item) return
+  stopWatching(id)
   remember(item.path)
-  watch = item.path
+  watched.set(id, item.path)
   let last = stamp
-  fs.watchFile(watch, { interval: 1600, persistent: false }, (s) => {
-    if (!s.size || !s.mtimeMs || last === s.mtimeMs) return
+  const changed = (s) => {
+    if (watched.get(id) !== item.path || !s.size || !s.mtimeMs || last === s.mtimeMs) return
     last = s.mtimeMs
     send('changed', id)
-  })
+  }
+  fs.watchFile(item.path, { interval: 1600, persistent: false }, changed)
+  // An editor may have replaced the file while we were indexing it.
+  void fsp
+    .stat(item.path)
+    .then(changed)
+    .catch(() => {})
 })
 handle('external', async (value) => {
   const url = new URL(value)
@@ -642,10 +670,13 @@ app.whenReady().then(async () => {
       submenu: [
         action('New note', 'CmdOrCtrl+N', 'new-note'),
         action('Highlight in Notes', 'CmdOrCtrl+Shift+H', 'highlight'),
-        action('Open document…', 'CmdOrCtrl+O', 'open'),
+        action('Open in new tab…', 'CmdOrCtrl+T', 'open-tab'),
+        action('Open documents…', 'CmdOrCtrl+O', 'open'),
         action('Open alongside…', 'CmdOrCtrl+Shift+O', 'beside'),
         { type: 'separator' },
-        { role: 'close' },
+        action('Reopen closed tab', 'CmdOrCtrl+Shift+T', 'reopen-tab'),
+        action('Close tab', 'CmdOrCtrl+W', 'close-tab'),
+        { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' },
       ],
     },
     { role: 'editMenu' },
@@ -658,6 +689,9 @@ app.whenReady().then(async () => {
         action('Go to page…', 'CmdOrCtrl+G', 'goto'),
         action('Contents', 'CmdOrCtrl+Shift+L', 'outline'),
         action('Toggle side pane', 'CmdOrCtrl+\\', 'rail'),
+        { type: 'separator' },
+        action('Next tab', 'Control+Tab', 'next-tab'),
+        action('Previous tab', 'Control+Shift+Tab', 'previous-tab'),
         { type: 'separator' },
         action('Larger', 'CmdOrCtrl+=', 'in'),
         action('Smaller', 'CmdOrCtrl+-', 'out'),

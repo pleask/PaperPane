@@ -1,8 +1,7 @@
 'use strict'
-// Saved pages are data. Parse the original in an inert document and typeset
-// fresh elements in an isolated, offline renderer with no Electron bridge.
-// The resulting in-memory PDF gets the same selection, sidebar and notebook
-// behaviour as a paper. Nothing is written alongside the original on open.
+// Saved pages are untrusted data. Parse the original in an inert document
+// inside an offline, sandboxed renderer with no Electron bridge. The reader
+// only gets text and an allowlisted node tree, never the captured markup.
 const { BrowserWindow, session } = require('electron')
 let offline
 function isolated() {
@@ -16,26 +15,23 @@ function isolated() {
 }
 
 const shell =
-  "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'\"><title>Saved page</title><body></body>"
+  "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'\"><title>Saved page</title>"
 
-// This function runs only in the throwaway window. Never insert raw HTML,
-// load remote assets, reuse attributes wholesale, or execute archived code.
-async function typeset({ html, title, url, marks }) {
+// Runs in the throwaway window. Do not attach any of the parsed nodes to
+// its document, even temporarily, or copy arbitrary attributes or CSS.
+async function extract({ html, title, url, marks }) {
   const page = new DOMParser().parseFromString(html, 'text/html')
   const clean = (s) => (s || '').replace(/\s+/g, ' ').trim()
-  const origin =
-    page.querySelector('meta[name="paperledge-source"]')?.content ||
-    url ||
-    page.querySelector('link[rel="canonical"]')?.getAttribute('href')
-  function safeURL(href) {
-    if (!href || href.length > 4000) return ''
+  function safeURL(href, base) {
+    if (!href || href.length > 4096) return ''
     try {
-      const link = new URL(href, origin || undefined)
+      const link = new URL(href, base || undefined)
       if (
         !['http:', 'https:'].includes(link.protocol) ||
         link.username ||
         link.password ||
-        link.hostname === 'paperpane.invalid'
+        link.hostname === 'paperpane.invalid' ||
+        link.href.length > 4096
       )
         return ''
       return link.href
@@ -43,228 +39,309 @@ async function typeset({ html, title, url, marks }) {
       return ''
     }
   }
-  const web = safeURL(origin)
-  const heading = clean(
-    title ||
-      page.querySelector('meta[property="og:title"]')?.content ||
-      page.title ||
-      page.querySelector('h1')?.textContent ||
-      'Saved page',
-  ).slice(0, 500)
-  document.title = heading
-  const style = document.createElement('style')
-  style.textContent = [
-    '@page{size:letter;margin:17mm 20mm 19mm}',
-    'body{margin:0;color:#28202c;font:12pt/1.5 Georgia,serif;overflow-wrap:anywhere}',
-    'h1,h2,h3,h4,h5,h6{break-after:avoid;line-height:1.22;margin:1.2em 0 .52em;color:#392b42}',
-    'h1{font-size:23pt;margin-top:8pt}h2{font-size:17pt}h3{font-size:14pt}',
-    'p{margin:0 0 .8em}ul,ol{padding-inline-start:1.6em}li+li{margin-top:.3em}',
-    'figure{margin:1em 0}figure, tr, img,pre,blockquote{break-inside:avoid}',
-    'img{max-width:100%;max-height:8.8in;height:auto;object-fit:contain;vertical-align:middle}',
-    'figure img{display:block;margin:0 auto}figcaption,small,caption{font-size:10pt;color:#554761}',
-    'blockquote{padding-left:1em;border-left:2px solid #c1b1cc;margin:1em 0;color:#40364b}',
-    'a{color:#694b86;text-decoration:underline;text-underline-offset:2px}',
-    'pre,code{white-space:pre-wrap;font:10pt/1.5 Menlo,monospace}pre{background:#f6f4f7;padding:10pt}',
-    'table{border-collapse:collapse;width:100%;font:9.8pt/1.4 -apple-system,sans-serif;margin:.8em 0}',
-    'th,td{border:1px solid #dad2df;padding:4pt;text-align:left;vertical-align:top}',
-    'hr{border:none;border-top:1px solid #ded7e1;margin:1em 0}',
-    '.byline{font:10pt -apple-system,sans-serif;letter-spacing:.03em;color:#6b5677;margin-bottom:15pt}',
-    '.marker{display:inline-block;height:2px;width:1px;margin-right:-1px;vertical-align:middle;overflow:hidden}',
-  ].join('\n')
-  document.head.append(style)
-  // Resolve selectors against the untouched capture, before removing any
-  // navigation or empty siblings that affect nth-child().
+  const web =
+    safeURL(page.querySelector('meta[name="paperledge-source"]')?.content) ||
+    safeURL(url) ||
+    safeURL(page.querySelector('link[rel="canonical"]')?.getAttribute('href'))
+  const date = page.querySelector('meta[name="paperledge-captured"]')?.content
+  const captured =
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(date || '') &&
+    Number.isFinite(Date.parse(date))
+      ? date
+      : undefined
+  const current = web.split('#')[0]
+  function destination(node) {
+    const raw = node.getAttribute('href')?.trim()
+    if (!raw || raw.length > 4096) return ''
+    if (raw.startsWith('#')) return raw
+    const href = safeURL(raw, web)
+    // Some archivers expand fragment-only links to absolute URLs.
+    return current && href.startsWith(current + '#') ? href.slice(current.length) : href
+  }
+
+  // Resolve Zotero selectors before pruning any nodes. Even a hidden
+  // sibling may be significant to a selector using nth-child().
   const targets = new Map()
   for (const { key, selector } of marks) {
     try {
       const matches = page.querySelectorAll(selector)
       if (matches.length !== 1) continue
       const node = matches[0]
-      if (!targets.has(node)) targets.set(node, [])
-      targets.get(node).push(key)
+      if (!targets.has(node)) targets.set(node, new Set())
+      targets.get(node).add(key)
     } catch {}
   }
-  const containsMark = (el) => [...targets.keys()].some((t) => el.contains(t))
-  const size = (el) => clean(el.textContent).length
+  const preserve = new Set()
+  function retain(node) {
+    for (let n = node; n && !preserve.has(n); n = n.parentElement) preserve.add(n)
+  }
+  for (const node of targets.keys()) retain(node)
+  const omit = new Set(
+    'script style link meta base template noscript iframe embed object video audio source track form input select button textarea option canvas applet frame frameset annotation annotation-xml'.split(
+      ' ',
+    ),
+  )
+  const hidden =
+    '[hidden],[inert],[aria-hidden=true],.cookie-banner,.share-buttons,.social-share,.advertisement'
+  // The shell's CSP suppresses inline styles, even on detached documents.
+  // Parse the declaration on a detached element to read safe properties.
+  const declaration = document.createElement('span').style
+  function inlineStyle(node) {
+    const value = node.getAttribute('style')
+    if (!value) return
+    declaration.cssText = value
+    return declaration
+  }
+  function excluded(node) {
+    if (omit.has(node.localName) || node.matches(hidden)) return true
+    if (
+      !preserve.has(node) &&
+      node.matches('nav,aside,footer,[role=navigation],[role=button],[role=dialog],.sidebar')
+    )
+      return true
+    const style = inlineStyle(node)
+    return style?.display === 'none' || style?.visibility === 'hidden'
+  }
   const candidates = [
     ...page.querySelectorAll(
       'article, main, [role="main"], #main-content, .post-content, .entry-content, .article-body',
     ),
-  ].filter(
-    (n) =>
-      !n.closest('aside,nav,footer,template,[hidden]') &&
-      [...targets.keys()].every((t) => n.contains(t)),
-  )
-  // A news page can contain many tiny article cards and one full story.
-  // Do not reduce a paper or an entire thread to a single small card.
-  const primary = candidates
-    .filter((n) => n.matches('main,[role="main"],#main-content'))
-    .sort((a, b) => size(b) - size(a))[0]
-  const story = candidates
-    .filter((n) => n.matches('article,.entry-content,.post-content,.article-body'))
-    .sort((a, b) => size(b) - size(a))[0]
-  const root =
+  ].filter((candidate) => {
+    // Starting at an article must never bypass a hidden or excluded parent.
+    for (let n = candidate; n; n = n.parentElement) if (excluded(n)) return false
+    for (const t of targets.keys()) if (!candidate.contains(t)) return false
+    return true
+  })
+  // A page can contain many article cards alongside the actual story.
+  const size = (el) => clean(el.textContent).length
+  const largest = (selector) => {
+    let best,
+      length = -1
+    for (const n of candidates) {
+      if (!n.matches(selector)) continue
+      const count = size(n)
+      if (count > length) {
+        best = n
+        length = count
+      }
+    }
+    return best
+  }
+  const primary = largest('main,[role="main"],#main-content')
+  const story = largest('article,.entry-content,.post-content,.article-body')
+  let root =
     story && size(story) >= (primary ? size(primary) * 0.55 : 250) ? story : primary || page.body
-  const top = root.querySelector('h1')
-  const header = document.createElement('header')
-  const date = page.querySelector('meta[name="paperledge-captured"]')?.content
-  if (web || date) {
-    const byline = document.createElement('div')
-    byline.className = 'byline'
-    byline.textContent = [
-      'Saved page',
-      web && new URL(web).hostname,
-      /^\d{4}-\d\d-\d\dT/.test(date || '') && date.slice(0, 10),
-    ]
-      .filter(Boolean)
-      .join('  ·  ')
-    header.append(byline)
+  // A footnote can live outside the article, for example in an aside.
+  // Keep the enclosing section and its fragment destination in that case.
+  const named = new Map()
+  for (const node of page.querySelectorAll('a[name]')) {
+    if (!named.has(node.name)) named.set(node.name, node)
   }
-  if (!top || !clean(top.textContent) || clean(root.textContent).indexOf(clean(top.textContent)) > 500) {
-    const h = document.createElement('h1')
-    h.textContent = heading
-    header.append(h)
+  for (const node of root.querySelectorAll('a[href]')) {
+    let fragment = destination(node)
+    if (!fragment.startsWith('#') || fragment.length < 2) continue
+    fragment = fragment.slice(1)
+    try {
+      fragment = decodeURIComponent(fragment)
+    } catch {}
+    const target = page.getElementById(fragment) || named.get(fragment)
+    if (!target || !page.body.contains(target)) continue
+    retain(target)
+    while (!root.contains(target)) root = root.parentElement
   }
-  document.body.append(header)
-  const omit = new Set(
-    'script style link meta base template noscript iframe embed object video audio source track form input select button textarea option canvas applet frame frameset'.split(
-      ' ',
-    ),
-  )
+
   const allow = new Set(
-    'div span main article section header p br wbr h1 h2 h3 h4 h5 h6 hr strong b i em u s small sub sup mark kbd abbr q time cite del ins var bdi bdo blockquote code pre samp ruby rt rp ol ul li dl dt dd figure figcaption address table caption thead tbody tfoot tr th td a'.split(
+    'div span main article section header p br wbr h1 h2 h3 h4 h5 h6 hr strong b i em u s small sub sup mark kbd abbr q time cite del ins var bdi bdo blockquote code pre samp ruby rt rp ol ul li dl dt dd figure figcaption address table caption colgroup col thead tbody tfoot tr th td a math mrow mfrac mi mn mo ms mtext mspace msqrt mroot msub msup msubsup munder mover munderover mtable mtr mtd mfenced mmultiscripts mpadded mstyle menclose mprescripts none'.split(
       ' ',
     ),
   )
-  const math = new Set(
-    'math mrow mfrac mi mn mo ms mtext mspace msqrt mroot msub msup msubsup munder mover munderover mtable mtr mtd mfenced mmultiscripts mpadded mstyle'.split(
-      ' ',
-    ),
-  )
-  const markers = (node, out) => {
-    for (const key of targets.get(node) || []) {
-      const a = document.createElement('a')
-      a.href = 'https://paperpane.invalid/mark/' + key
-      a.className = 'marker'
-      a.textContent = '\u00a0'
-      out.append(a)
+  const styles = {
+    'text-align': /^(?:center|right|left|justify|start|end)$/,
+    'font-style': /^(?:italic|oblique)$/,
+    'font-weight': /^(?:bold|[5-9]00)$/,
+    'text-decoration-line': /^(?:underline|line-through)$/,
+    'vertical-align': /^(?:top|bottom|middle|sub|super)$/,
+    'white-space': /^(?:pre|pre-wrap|pre-line|break-spaces)$/,
+  }
+  function attributes(node, tag, attrs, style) {
+    const keep = (name, allowed) => {
+      const value = node.getAttribute(name)
+      if (value && allowed.test(value)) attrs[name] = value
+    }
+    if (tag === 'a') {
+      const href = destination(node)
+      if (href) attrs.href = href
+    }
+    keep('dir', /^(ltr|rtl|auto)$/i)
+    keep('lang', /^[a-z]{2,8}(?:-[a-z\d]{1,8}){0,5}$/i)
+    if (tag === 'th' || tag === 'td') {
+      keep('colspan', /^[1-9]\d{0,2}$/)
+      keep('rowspan', /^\d{1,3}$/)
+    }
+    if (tag === 'ol') {
+      keep('start', /^-?\d{1,9}$/)
+      keep('type', /^[1aAiI]$/)
+      if (node.hasAttribute('reversed')) attrs.reversed = ''
+    }
+    if (tag === 'li') keep('value', /^-?\d{1,9}$/)
+    if (tag === 'math') keep('display', /^(block|inline)$/)
+    if (style) {
+      const rules = []
+      for (const [prop, allowed] of Object.entries(styles)) {
+        const value = style.getPropertyValue(prop)
+        if (value && allowed.test(value)) rules.push(prop + ':' + value)
+      }
+      if (rules.length) attrs.style = rules.join(';')
     }
   }
-  let count = 0
-  function add(node, parent, depth) {
-    if (depth > 200 || ++count > 200000) throw Error('Page too complex')
-    if (node.nodeType === 3) {
-      parent.append(document.createTextNode(node.data))
-      return
+
+  // Keep only embedded images. Rasterise vector graphics here so the
+  // reader never receives SVG markup, links, scripts or event handlers.
+  let pixels = 0
+  async function image(node, alt) {
+    let src = node.getAttribute('src') || ''
+    if (node.localName === 'svg') {
+      if (node.querySelector('script,foreignObject,animate,set') || node.outerHTML.length > 2000000)
+        return
+      src =
+        'data:image/svg+xml;charset=utf-8,' +
+        encodeURIComponent(new XMLSerializer().serializeToString(node))
     }
-    if (node.nodeType !== 1) return
-    const tag = node.localName
-    if (omit.has(tag) || tag === 'annotation' || tag === 'annotation-xml') return
     if (
-      node.matches(
-        'nav,aside,footer,[role=navigation],[role=button],[role=dialog],[hidden],[inert],[aria-hidden=true],.cookie-banner,.sidebar,.share-buttons,.social-share,.advertisement',
-      ) &&
-      !containsMark(node)
+      src.length > 20000000 ||
+      !/^data:image\/(?:png|jpe?g|gif|webp|avif|svg\+xml)(?:;charset=utf-8)?(?:;base64)?,/i.test(src)
     )
       return
-    if (node.style?.display === 'none' && !containsMark(node)) return
-    if (tag === 'img' || tag === 'svg') {
-      markers(node, parent)
-      const alt = clean(node.getAttribute('alt'))
-      const img = document.createElement('img')
-      if (tag === 'svg') {
-        // An image context disables SVG script, external resources and links.
-        if (node.querySelector('script,foreignObject,animate,set') || node.outerHTML.length > 2000000)
-          return
-        if ((node.width?.baseVal?.value || 0) < 36 && !node.closest('figure')) return
-        img.src =
-          'data:image/svg+xml;charset=utf-8,' +
-          encodeURIComponent(new XMLSerializer().serializeToString(node))
-      } else {
-        const src = node.getAttribute('src') || ''
-        if (
-          !/^data:image\/(jpeg|jpg|png|gif|webp|avif|svg\+xml)(;|,)/i.test(src) ||
-          src.length > 20000000
-        ) {
-          if (alt && alt.length > 20) parent.append(alt)
-          return
-        }
-        if (+node.getAttribute('width') > 0 && +node.getAttribute('width') < 3) return
-        img.src = src
+    const img = new Image()
+    img.src = src
+    try {
+      await img.decode()
+      const w = img.naturalWidth,
+        h = img.naturalHeight
+      if (!w || !h || w * h > 32000000) return
+      if (/^data:image\/svg\+xml/i.test(src)) {
+        const canvas = document.createElement('canvas')
+        const scale = Math.min(3, 2048 / Math.max(w, h))
+        canvas.width = Math.ceil(w * scale)
+        canvas.height = Math.ceil(h * scale)
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+        src = canvas.toDataURL('image/png')
+        if (src.length > 20000000) return
       }
-      img.alt = alt
-      const w = Number(node.getAttribute('width'))
-      if (w > 0 && w < 680) img.width = w
-      parent.append(img)
+      pixels += w * h
+      if (pixels > 100000000) return
+      const width = Number(node.getAttribute('width'))
+      const attrs = { src, alt }
+      if (Number.isInteger(width) && width > 0 && width <= 4096) attrs.width = String(width)
+      return attrs
+    } catch {
+      // Broken images retain their alt text and any annotation anchor.
+    }
+  }
+
+  let count = 0,
+    imageCount = 0,
+    readable = false,
+    firstHeading = '',
+    budget = 72 * 1024 * 1024
+  function add(parent, tag, attrs, children) {
+    const node = { tag }
+    const values = Object.values(attrs)
+    if (values.length) node.attrs = attrs
+    if (children?.length) node.children = children
+    for (const value of values) budget -= value.length
+    if (budget < 0) throw Error('Page too large')
+    parent.push(node)
+  }
+  async function walk(node, parent, depth) {
+    if (depth > 200 || ++count > 200000) throw Error('Page too complex')
+    if (node.nodeType === 3) {
+      parent.push(node.data)
+      if (!readable && /\S/.test(node.data)) readable = true
       return
     }
-    let out = parent
-    if (math.has(tag)) out = document.createElementNS('http://www.w3.org/1998/Math/MathML', tag)
-    else if (allow.has(tag)) out = document.createElement(tag)
-    if (out !== parent) {
-      if (tag === 'a') {
-        const dest = safeURL(node.getAttribute('href'))
-        if (dest) out.setAttribute('href', dest)
-      }
-      for (const attr of ['colspan', 'rowspan', 'start', 'dir', 'lang']) {
-        const val = node.getAttribute(attr)
-        if (val && /^(?:\d{1,3}|[a-z-]{2,20})$/i.test(val)) out.setAttribute(attr, val)
-      }
-      for (const prop of [
-        'text-align',
-        'font-style',
-        'font-weight',
-        'text-decoration-line',
-        'vertical-align',
-        'white-space',
-      ]) {
-        const value = node.style?.getPropertyValue(prop)
-        if (
-          value &&
-          /^(?:center|right|left|justify|italic|bold|[5-9]00|underline|line-through|sub|super|pre-wrap|pre-line)$/.test(
-            value,
-          )
-        )
-          out.style.setProperty(prop, value)
-      }
-      parent.append(out)
+    if (node.nodeType !== 1 || excluded(node)) return
+    const tag = node.localName
+    const attrs = {}
+    const keys = targets.get(node)
+    if (keys) attrs['data-pp-marks'] = [...keys].join(' ')
+    const anchors = new Set([node.id, tag === 'a' && node.getAttribute('name')])
+    for (const id of anchors) {
+      if (!id || id.length > 4096) continue
+      if (attrs['data-pp-anchor']) add(parent, 'span', { 'data-pp-anchor': id })
+      else attrs['data-pp-anchor'] = id
     }
-    markers(node, out)
-    for (const child of node.childNodes) add(child, out, depth + 1)
-  }
-  const article = document.createElement('article')
-  add(root, article, 0)
-  document.body.append(article)
-  await Promise.all(
-    [...document.images].map(async (img) => {
-      try {
-        await img.decode()
-      } catch {
-        img.replaceWith(img.alt || '')
+    if (tag === 'img' || tag === 'svg') {
+      const alt = clean(
+        node.getAttribute('alt') ||
+          node.getAttribute('aria-label') ||
+          (tag === 'svg' ? node.querySelector('title')?.textContent : ''),
+      ).slice(0, 4096)
+      const width = Number(node.getAttribute('width'))
+      const height = Number(node.getAttribute('height'))
+      const tiny = (width > 0 && width < 3) || (height > 0 && height < 3)
+      const media = !tiny && imageCount < 256 && (await image(node, alt))
+      if (media) {
+        imageCount++
+        add(parent, 'img', { ...attrs, ...media })
+      } else if (Object.keys(attrs).length || (alt && !tiny)) {
+        if (alt && !tiny) readable = true
+        add(parent, 'span', attrs, tiny ? [] : [alt])
       }
-    }),
-  )
-  await document.fonts.ready
+      return
+    }
+    if (!allow.has(tag)) {
+      if (Object.keys(attrs).length) add(parent, 'span', attrs)
+      for (const child of node.childNodes) await walk(child, parent, depth + 1)
+      return
+    }
+    attributes(node, tag, attrs, inlineStyle(node))
+    const children = []
+    for (const child of node.childNodes) await walk(child, children, depth + 1)
+    add(parent, tag, attrs, children)
+    if (tag === 'h1' && !firstHeading) {
+      const text = (list) =>
+        list.map((n) => (typeof n === 'string' ? n : text(n.children || []))).join('')
+      firstHeading = clean(text(children))
+    }
+  }
+  const nodes = []
+  await walk(root, nodes, 0)
+  if (!readable && !imageCount) throw Error('Empty page')
+  const heading = clean(
+    title ||
+      page.querySelector('meta[property="og:title"]')?.content ||
+      page.title ||
+      firstHeading ||
+      'Saved page',
+  ).slice(0, 500)
+  if (!firstHeading) nodes.unshift({ tag: 'h1', children: [heading] })
+  if (web || captured) {
+    const source = ['Saved page', web && new URL(web).hostname, captured?.slice(0, 10)]
+      .filter(Boolean)
+      .join('  ·  ')
+    nodes.unshift({ tag: 'div', attrs: { class: 'byline' }, children: [source] })
+  }
   return {
     title: heading,
-    length: clean(article.textContent).length,
-    images: document.images.length,
-    placed: document.querySelectorAll('a.marker').length,
+    json: JSON.stringify({ nodes, url: web || undefined, captured }),
   }
 }
-async function printSnapshot(data, meta) {
+
+async function prepareSnapshot(data, meta) {
+  if (meta?.restricted || meta?.empty) throw Error('This snapshot is unavailable.')
+  if (data.length > 48 * 1024 * 1024) throw Error('Choose a webpage smaller than 48 MB.')
   const win = new BrowserWindow({
     show: false,
     focusable: false,
     skipTaskbar: true,
-    width: 816,
-    height: 1056,
     webPreferences: {
       session: isolated(),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
       webSecurity: true,
+      disableDialogs: true,
       backgroundThrottling: false,
     },
   })
@@ -280,21 +357,17 @@ async function printSnapshot(data, meta) {
         title: meta?.title,
         url: meta?.url,
         marks: (meta?.marks || [])
-          .filter((m) => m.selector)
+          .filter(
+            ({ key, selector }) =>
+              typeof selector === 'string' && selector.length <= 2048 && /^[A-Z0-9]{8}$/.test(key),
+          )
           .map(({ selector, key }) => ({ key, selector })),
       }
-      const result = await wc.executeJavaScript(
-        '(' + typeset.toString() + ')(' + JSON.stringify(payload) + ')',
+      const { title, json } = await wc.executeJavaScript(
+        '(' + extract.toString() + ')(' + JSON.stringify(payload) + ')',
       )
-      if (!result.length && !result.images) throw Error('Empty page')
-      const bytes = await wc.printToPDF({
-        printBackground: true,
-        preferCSSPageSize: true,
-        generateTaggedPDF: true,
-        generateDocumentOutline: true,
-      })
-      if (bytes.length > 350 * 1024 * 1024) throw Error('Too large')
-      return { ...result, bytes }
+      if (Buffer.byteLength(json) > 96 * 1024 * 1024) throw Error('Page too large')
+      return { title, bytes: Buffer.from(json, 'utf8') }
     }
     return await Promise.race([
       work(),
@@ -311,4 +384,4 @@ async function printSnapshot(data, meta) {
     if (!win.isDestroyed()) win.destroy()
   }
 }
-module.exports = { printSnapshot }
+module.exports = { prepareSnapshot }

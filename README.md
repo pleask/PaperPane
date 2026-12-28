@@ -1,6 +1,6 @@
 # PaperPane
 
-PaperPane is a PDF reader for research papers on the Mac. Click a figure, a footnote, an appendix or a citation and it opens beside the paragraph you’re reading. You can keep several things open at once without losing your place.
+PaperPane is a Mac reader for research papers and saved webpages. Click a figure, a footnote, an appendix or a citation and it opens beside the paragraph you’re reading. You can keep several things open at once without losing your place.
 
 https://github.com/user-attachments/assets/170bb59e-ea1f-43e8-a9d6-4e505076a88e
 
@@ -24,7 +24,7 @@ To try your own paper, drop it on the window or press **⌘O**. Select text or d
 
 ## Saved webpages and PaperLedge
 
-PaperPane opens saved HTML pages. With PaperLedge 0.5.3 and PaperPane 0.7.3 or later, you can also click a page number or **Snapshot** beside a note in PaperLedge to open its original passage. Choose a snapshot in PaperLedge or drop the file into PaperPane. You can select text, follow links, ask questions and annotate the saved article. Reading it works offline. [How snapshots and folder notes work](docs/reading.md#saved-webpages-and-folder-notes).
+PaperPane 0.8 opens PDFs and saved HTML pages in [tabs](docs/reading.md#document-tabs). Each tab has its own sidebar and reading position. Saved webpages reflow when you resize the window or change the text size. With PaperLedge 0.5.3 and PaperPane 0.7.3 or later, you can also click a page number or **Snapshot** beside a note in PaperLedge to open its original passage. Choose a snapshot in PaperLedge or drop the file into PaperPane. You can select text, follow links, ask questions and annotate the saved article. Reading it works offline. [How snapshots and folder notes work](docs/reading.md#saved-webpages-and-folder-notes).
 
 ## Taking notes
 

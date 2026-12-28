@@ -64,7 +64,7 @@ export function CardView({
   retry: () => void
   stop: () => void
 }) {
-  const [reading, setReading] = useState(card.text || false)
+  const [reading, setReading] = useState(!book.web && !!card.text)
   const [z, zoom] = useState(card.zoom),
     [full, setFull] = useState(card.full || false),
     [n, page] = useState(card.at.page)
@@ -88,16 +88,20 @@ export function CardView({
     page(at.page)
   }
   const { to, lookup } = card
-  const clipped = isClip(to) && !to.asPrinted && !lookup
+  const bounded =
+    to.kind === 'section' ||
+    to.kind === 'appendix' ||
+    !!to.asPrinted ||
+    (!!book.web && to.kind === 'passage' && !!to.boxes?.length)
+  const clipped = isClip(to) && !bounded && !lookup
   const printed =
-    clipped && to.kind !== 'passage' && to.kind !== 'region' && to.kind !== 'footnote'
+    !book.web && clipped && to.kind !== 'passage' && to.kind !== 'region' && to.kind !== 'footnote'
       ? clipLabel(book, to)
       : undefined
   const { name, summary } = describe(card, book, printed)
   const type = card.citation || to.kind === 'page' ? 'paper' : to.kind
   const bodyId = 'item-' + card.uid
-  const bounded = to.kind === 'section' || to.kind === 'appendix' || to.asPrinted
-  const PdfView = bounded ? SectionView : Viewer
+  const DocumentView = bounded ? SectionView : Viewer
   return (
     <section
       className={
@@ -126,10 +130,14 @@ export function CardView({
           {card.fold ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
           <span className="stack-caption">
             <strong>{name}</strong>
-            {summary && (card.fold || !clipped) && <span>{summary}</span>}
+            {to.layout === 'unplaced' ? (
+              <span>Original position unavailable</span>
+            ) : (
+              summary && (card.fold || !clipped) && <span>{summary}</span>
+            )}
           </span>
         </button>
-        {!lookup && (
+        {!lookup && to.layout !== 'unplaced' && (
           <button
             className="stack-open"
             title="Open in main pane"
@@ -139,11 +147,11 @@ export function CardView({
               promote()
             }}
           >
-            <span>p. {n + 1}</span>
+            <span>{book.web ? 'Webpage' : 'p. ' + (n + 1)}</span>
             <ArrowUpRight size={13} />
           </button>
         )}
-        {!lookup && (
+        {!lookup && to.layout !== 'unplaced' && (
           <Icon
             className="stack-annotate"
             label={'Add note to ' + name}
@@ -182,18 +190,20 @@ export function CardView({
                       onClick={replace}
                     />
                   )}
-                  <Icon
-                    icon={Type}
-                    size={14}
-                    label={reading ? 'Show original PDF' : 'Read extracted text'}
-                    className={reading ? 'on' : ''}
-                    onClick={() => {
-                      capturePosition()
-                      setReading(!reading)
-                      update({ text: !reading })
-                    }}
-                  />
-                  {!reading && (
+                  {!book.web && (
+                    <Icon
+                      icon={Type}
+                      size={14}
+                      label={reading ? 'Show original PDF' : 'Read extracted text'}
+                      className={reading ? 'on' : ''}
+                      onClick={() => {
+                        capturePosition()
+                        setReading(!reading)
+                        update({ text: !reading })
+                      }}
+                    />
+                  )}
+                  {!book.web && !reading && (
                     <Icon
                       label={full ? 'Trim page margins' : 'Show full page width'}
                       icon={full ? Minimize : Maximize}
@@ -205,6 +215,7 @@ export function CardView({
                     />
                   )}
                   <Zoom
+                    web={!!book.web}
                     small
                     value={z}
                     on={(v) => {
@@ -230,7 +241,7 @@ export function CardView({
                   }}
                 />
               ) : (
-                <PdfView
+                <DocumentView
                   ref={bounded ? undefined : pdf}
                   {...(bounded
                     ? {
