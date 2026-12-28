@@ -10,6 +10,7 @@ const researchers = new Map()
 const { createReader } = require('./terra-session.cjs')
 const reader = createReader()
 const { findPaper } = require('./find-paper.cjs')
+const { searchConcept } = require('./web-source.cjs')
 const searches = new Map()
 const { resolvePaper, resolveTitle } = require('./arxiv.cjs')
 const root = path.resolve(__dirname, '../dist')
@@ -150,7 +151,7 @@ handle('open', async () => {
 handle('drop', (f) => read(remember(f).id))
 handle('recent', () => library.slice(0, 15).map(({ id, name }) => ({ id, name })))
 handle('read', (id) => read(id))
-async function search(token, run) {
+async function withLookup(token, run) {
   if (typeof token !== 'string' || !/^[\da-f-]{36}$/.test(token) || searches.has(token))
     throw Error('Invalid search request.')
   if (searches.size >= 3) throw Error('Three searches are running. Try again when one finishes.')
@@ -161,14 +162,24 @@ async function search(token, run) {
       if (!controller.signal.aborted && searches.get(token) === controller)
         send('lookup-progress', { token, message, received, total })
     }
-    const file = await run(controller.signal, status)
+    const result = await run(controller.signal, status)
     controller.signal.throwIfAborted()
-    if (file?.publisherDOI || file?.limit) return file
-    return read(remember(file).id)
+    return result
   } finally {
     searches.delete(token)
   }
 }
+async function search(token, run) {
+  const file = await withLookup(token, run)
+  if (file?.publisherDOI || file?.limit) return file
+  return read(remember(file).id)
+}
+handle('search-concept', (concept, token) => {
+  requireAccount()
+  return withLookup(token, (signal, status) =>
+    searchConcept(concept, signal, status, (url, options) => net.fetch(url, options)),
+  )
+})
 handle('find-paper', async (title, token, skipSite) => {
   requireAccount()
   return search(token, async (signal, status) => {

@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { findPaper } from '../desktop/find-paper.cjs'
 import { rank } from '../desktop/rank.cjs'
+import { searchConcept } from '../desktop/web-source.cjs'
 import { planResearch, answerResearch } from '../desktop/research.cjs'
 import { publication } from '../desktop/publications.mjs'
 
@@ -309,4 +310,19 @@ test('citation status uses only search events, even across fragmented CLI output
     'Terra is reviewing the search results…',
     'Checking the link Terra found…',
   ])
+})
+
+test('a web definition has its own deadline and cancellation message', async (t) => {
+  const deadline = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    assert.equal(ms, 28000)
+    return deadline.signal
+  })
+  const calls = mockCli(t, { abort: () => deadline.abort() })
+  await assert.rejects(
+    searchConcept('gradient clipping', new AbortController().signal),
+    /complete the search within 28 seconds/,
+  )
+  assert.ok(calls.length)
+  for (const { opts } of calls) assert.ok(opts.signal.aborted)
 })

@@ -1,6 +1,8 @@
 import type { Place } from './core.ts'
 
+export type WebSource = { url: string; title: string; host: string; text: string }
 export type EvidenceItem = {
+  web?: string
   id: string
   bookId: string
   source: string
@@ -26,6 +28,7 @@ export type Research = {
   mainId: string
   anchorBookId?: string
   follow: boolean
+  web?: boolean
   status: 'working' | 'complete' | 'failed' | 'stopped'
   progress: string
   preview?: string
@@ -54,7 +57,13 @@ export type ResearchText = {
   refs: string[]
 }
 export type PlanSource = { id: string; name: string; title: string; context: string; from?: string }
-export type OpenDocument = { id: string; name: string; title: string; searchable: boolean }
+export type OpenDocument = {
+  id: string
+  name: string
+  title: string
+  searchable: boolean
+  web?: boolean
+}
 export type SidebarItem = {
   kind: string
   label: string
@@ -69,6 +78,7 @@ export type ReadingContext = {
 }
 export type PlanInput = ReadingContext & {
   definition?: boolean
+  allowWeb?: boolean
   gap?: string
   question: string
   selected?: string
@@ -78,7 +88,13 @@ export type PlanInput = ReadingContext & {
   references: PlanSource[]
 }
 export type TargetQuery = { id: string; topic: string; query: string }
-export type Plan = { query: string; targets: TargetQuery[]; backgroundTitle?: string; arxiv?: string }
+export type Plan = {
+  query: string
+  targets: TargetQuery[]
+  backgroundTitle?: string
+  arxiv?: string
+  webConcept?: string
+}
 export type AnswerInput = ReadingContext & {
   nearby?: PlanSource[]
   explain?: boolean

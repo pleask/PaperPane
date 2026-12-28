@@ -238,13 +238,13 @@ export function Help({ close }: { close: () => void }) {
           <p>
             Highlight text to see an explanation, then choose <strong>Pin explanation</strong> to keep it
             alongside. If the paper leaves a term unexplained, PaperPane can check its references and
-            look for an original paper online. You can turn off either feature in the document title
-            menu.
+            look for an original paper online. If those sources leave a gap, it searches the web for the
+            concept. You can turn these options off in the document title menu.
           </p>
           <p>
             Explanations and answers use your ChatGPT plan. Terra receives the question or selection,
             relevant excerpts and PDF crops. Questions can also include earlier exchanges. Web searches
-            use paper titles only.
+            use a paper title or a short public term. PaperPane checks the pages it cites.
           </p>
         </>
       )}

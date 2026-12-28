@@ -10,13 +10,17 @@ Choose **Sign in with ChatGPT** at the bottom of the sidebar. Check whether you 
 
 If a paper gives a value without explaining what it controls, PaperPane can follow the citation next to it. For example, selecting **β₁ = 0.9, β₂ = 0.999** in the Vision Transformer paper can bring up the update rule in the original Adam paper. Click the source to see the passage as printed or choose **Pin explanation** to keep it alongside the answer.
 
-For short terms such as **CLIP**, PaperPane can also look for an original paper outside the bibliography. These sources are labelled **Background**. To keep explanations within the current PDF, turn off **Look up terms in other papers** in the document title menu.
+For short terms such as **CLIP**, PaperPane can also look for an original paper outside the bibliography. These sources are labelled **Background**.
+
+If the papers still leave a gap, PaperPane can search the web for the concept. For instance, an article may tell you how many steps the authors spent on **linear learning rate warmup** without explaining how the rate changes. An explanation can use a textbook for the definition and the paper for the number of steps. Links marked **Web** show you where the definition came from. Click one to review the address before opening it in your browser. Pinning the explanation keeps the source links available for follow-up questions.
+
+These options are on by default after sign-in. In the document title menu, switch off **Search the web if needed** to restrict explanations to papers. Switch off **Look up terms in other papers** to stay within the current PDF. Closing the highlight cancels any outstanding search.
 
 ## Using the sidebar
 
 - Select text in either pane. **Add to sidebar** saves just the words. **Pin explanation** keeps the explanation and its sources.
 - Drag along either page margin to keep a full-width strip, including diagrams and equations. The strip can span pages.
-- Click a figure, table or equation directly or follow its link. Click the cropped image to enlarge it.
+- Hover over a figure, table or equation link to preview the crop. Click the link or the object itself to keep it in the sidebar. Click the cropped image to enlarge it.
 - Hover over a linked footnote number to read the printed note. Click to keep the same crop in the sidebar. When the text or marker can’t be located, follow the link to the original page.
 - Sections and appendices stop at the next heading of the same or higher level. Drag a section's scrollbar to read within it. The mouse wheel scrolls the sidebar. Use **T** for reflowed text and **View in PDF** for the original layout.
 
@@ -74,16 +78,18 @@ If you’re signed in and the lookup fails, Terra can search for an open copy us
 
 ## Model use and limits
 
-The Mac app includes the native [Codex](https://github.com/openai/codex) runtime. The [Codex app server](https://developers.openai.com/codex/app-server/) manages browser authentication and keeps its own profile under `~/Library/Application Support/PaperPane/ChatGPT/`, separate from any other Codex installation. Ask, explanations and title searches require access to GPT-6.1 Terra through your own ChatGPT plan and count against its limits. API-key sessions are disabled. Never share your Application Support folder or its contents.
+The Mac app includes the native [Codex](https://github.com/openai/codex) runtime. The [Codex app server](https://developers.openai.com/codex/app-server/) manages browser authentication and keeps its own profile under `~/Library/Application Support/PaperPane/ChatGPT/`, separate from any other Codex installation. Ask, explanations and Terra searches require access to GPT-6.1 Terra through your own ChatGPT plan and count against its limits. API-key sessions are disabled. Never share your Application Support folder or its contents.
 
 Once you’ve signed in with automatic explanations enabled, opening a paper prepares a local Codex process. This starts no model turn and sends no paper content. Each request gets a fresh temporary thread. PaperPane closes the process after five idle minutes or when you quit.
 
-Terra can receive your question, selection, paper title, headings, citation details, excerpts and cropped images. Questions can also include earlier exchanges from this sidebar. Automatic explanations use the selection and its paper without sending the conversation. With reference lookup enabled, an explanation can check up to two cited papers, even for a selection of numbers, symbols or several lines of text. If the first passages leave a gap, PaperPane can search the same PDF again using more specific terms. For a short named concept it can also suggest one background paper. PaperPane checks suggested copies against the heading in the PDF. Planning and answering run with web search disabled. A public paper title or identifier can be sent to a publisher or index. Only a paper title goes to the separate web search.
+Terra can receive your question, selection, paper title, headings, citation details, excerpts and cropped images. Questions can also include earlier exchanges from this sidebar. Automatic explanations use the selection and its paper without sending the conversation. With reference lookup enabled, an explanation can check up to two cited papers, even for a selection of numbers, symbols or several lines of text. If the first passages leave a gap, PaperPane can search the same PDF again using more specific terms. For a short named concept it can also suggest one background paper. PaperPane checks suggested copies against the heading in the PDF. Planning and answering run with web search disabled. A public paper title or identifier can be sent to a publisher or index. A separate web search receives a published paper title when looking for a PDF, or a short topic when looking for a definition. That topic may include the words you highlighted. PaperPane asks the planner to leave out private details and only suggest established public concepts. Turn off web lookup before reading sensitive material.
+
+For definitions, PaperPane looks for relevant pages on a list of academic, reference and documentation sites. It requests up to three pages without cookies and uses text it can read on those pages as evidence. If none yields a relevant passage, it tries once more on other sites. This can fail on sites that require a login or JavaScript, when a site blocks access or when the term is ambiguous. As with PDF sources, check any important claim against its source.
 
 - Questions can be up to 1,400 characters long. PaperPane includes the first 2,400 characters of a selection.
 - PaperPane considers up to 48 sidebar items, favouring recent exchanges and relevant items in longer sessions. Earlier answers share a budget of 20,000 characters.
 - Answers can use up to 98 excerpts (93,000 characters in total) and three PDF crops. Explanations can use one crop. When supported, definition text appears as it arrives, once the cited excerpt IDs have been checked. Only a completed explanation can be pinned.
-- Terra has 18 seconds per explanation attempt, 12 to plan a missing definition lookup, 20 per title search and 24 for question planning. It has 28 seconds to write the answer, or 44 when more than four additional sources are in context. Downloads take additional time.
+- Terra has 18 seconds per explanation attempt, 12 to plan a missing definition lookup, 20 per title search, 28 per web search for a concept and 24 for question planning. It has 28 seconds to write the answer, or 44 when more than four additional sources are in context. Downloads take additional time.
 
 ## Local files
 

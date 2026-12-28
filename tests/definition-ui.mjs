@@ -148,7 +148,7 @@ try {
                   {
                     heading: '',
                     answer: 'These decay rates control the moving averages.',
-                    evidence: [source.id],
+                    evidence: selected === '0.999' ? [evidence[0].id, source.id] : [source.id],
                   },
                 ],
                 limitation: selected.includes('batch') ? 'This source does not explain batch size.' : '',
@@ -291,7 +291,10 @@ try {
     await done()
     assert.match(await popup.innerText(), /decay rates control the moving averages/)
     if (text.includes('batch')) assert.match(await popup.innerText(), /does not explain batch size/)
-    assert.match(await popup.locator('.selection-source').innerText(), /p\. 2/)
+    const sources = popup.locator('.selection-source')
+    assert.match(await sources.first().innerText(), /p\. 2/)
+    assert.equal(await sources.count(), text === '0.999' ? 2 : 1)
+    if (text === '0.999') assert.match(await sources.last().innerText(), /This paper/)
     assert.deepEqual((await calls()).slice(before), [
       ['settings', text, false],
       ...(text === '0.999' ? [] : [['plan', text, true]]),

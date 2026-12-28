@@ -22,6 +22,7 @@ interface Bridge {
   open: () => Promise<Source | null>
   publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
   onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void
+  searchConcept?: (concept: string, token: string) => Promise<import('./researchTypes.ts').WebSource[]>
   findPaper: (title: string, token: string, skipSite?: string) => Promise<Source>
   cancelLookup: (token: string) => Promise<void>
   lookupTitle: (

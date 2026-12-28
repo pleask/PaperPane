@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeft,
   BookOpen,
+  Globe,
   Check,
   ChevronDown,
   CircleHelp,
@@ -173,7 +174,7 @@ export default function App() {
             .flatMap((c) => [
               c.id,
               ...(c.study?.anchorBookId ? [c.study.anchorBookId] : []),
-              ...(c.study?.evidence.map((e) => e.bookId) ?? []),
+              ...(c.study?.evidence.filter((e) => !e.web).map((e) => e.bookId) ?? []),
             ])
             .filter((id) => id !== p.id),
         )
@@ -410,15 +411,22 @@ function Desk({
   const [questionContext, setQuestionContext] = useState<Selected>()
   const [auto, setAuto] = useState(() => stored('explainSelections', true))
   const [lookUpTerms, setLookUpTerms] = useState(() => stored('lookUpTerms', true))
+  const [lookUpWeb, setLookUpWeb] = useState(() => stored('lookUpWeb', true))
   const account = useAccount()
   const connected = account.status === 'signedIn'
   const [accountPanel, showAccount] = useState<'account' | 'ask' | 'explain'>()
   const lastStatus = useRef(account.status)
-  const explanation = useExplanation(connected ? selection : undefined, auto && connected, lookUpTerms, {
-    books,
-    indexed,
-    obtain,
-  })
+  const explanation = useExplanation(
+    connected ? selection : undefined,
+    auto && connected,
+    lookUpTerms,
+    lookUpTerms && lookUpWeb,
+    {
+      books,
+      indexed,
+      obtain,
+    },
+  )
   useEffect(() => {
     const prev = lastStatus.current
     lastStatus.current = account.status
@@ -831,6 +839,27 @@ function Desk({
                     <span>Look up terms in other papers</span>
                     {lookUpTerms && <Check />}
                   </button>
+                  {native?.searchConcept && (
+                    <button
+                      role="menuitemcheckbox"
+                      aria-checked={lookUpTerms && lookUpWeb}
+                      disabled={!lookUpTerms}
+                      title={
+                        lookUpTerms
+                          ? 'If the papers don’t explain the term, search the web for a short public concept'
+                          : 'Enable paper lookup to use web sources'
+                      }
+                      onClick={() => {
+                        save('lookUpWeb', !lookUpWeb)
+                        setLookUpWeb(!lookUpWeb)
+                        documentMenu(false)
+                      }}
+                    >
+                      <Globe />
+                      <span>Search the web if needed</span>
+                      {lookUpTerms && lookUpWeb && <Check />}
+                    </button>
+                  )}
                 </>
               )}
               <hr />
@@ -1065,6 +1094,7 @@ function Desk({
         <SelectionPopover
           selection={selection}
           study={explanation.study}
+          external={external}
           books={books}
           auto={auto && connected}
           pick={pick}

@@ -102,8 +102,9 @@ export function AccountDialog({ state, close, auto, setAuto }: Props) {
             </p>
             <p>
               PaperPane includes Codex and uses your ChatGPT plan. OpenAI receives your question or
-              selection, relevant text and images and, for follow-ups, earlier answers. It can also look
-              up papers by title.
+              selection, relevant text and images and, for follow-ups, earlier answers. PaperPane can
+              look up papers by title. If the papers don’t explain a term, it can search the web for the
+              concept and visit relevant sources. You can turn off web lookup in the document title menu.
             </p>
           </>
         )}

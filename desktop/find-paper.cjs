@@ -84,7 +84,14 @@ async function findPaper(input, signal, status) {
     'Only search the citation. Do not open links or use any other tools.\n' +
     JSON.stringify(paper)
   status?.('Starting a search with Terra…')
-  const reply = await codexJson({ prompt, schema, searchDomains, signal, searchStatus: status })
+  const searchStatus =
+    status &&
+    ((step) => {
+      if (step === 'starting') status('Terra is looking for an open copy…')
+      if (step === 'searching') status('Terra is searching academic sites…')
+      if (step === 'reviewing') status('Terra is reviewing the search results…')
+    })
+  const reply = await codexJson({ prompt, schema, searchDomains, signal, searchStatus })
   status?.('Checking the link Terra found…')
   const result = checkPaper(reply, paper.title)
   if (skip && publication(result.url)?.site === skip)

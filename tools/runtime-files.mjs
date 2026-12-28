@@ -10,4 +10,5 @@ export const desktopFiles = [
   'rank.cjs',
   'research.cjs',
   'terra-session.cjs',
+  'web-source.cjs',
 ]

@@ -226,3 +226,31 @@
 .answer-view[data-turn='question'] .stack-body {
   padding-top: 5px;
 }
+
+.evidence-web {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 8px;
+  padding: 6px 4px;
+  color: var(--dim);
+  font-size: 12px;
+  border-radius: 5px;
+}
+.evidence-web span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.evidence-web strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 500;
+}
+.evidence-web:hover {
+  background: var(--pale);
+  color: var(--ink);
+}

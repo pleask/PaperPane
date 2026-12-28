@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
+  Globe,
   Copy,
   LoaderCircle,
   MessageCircleQuestion,
@@ -33,6 +34,7 @@ type Props = {
   explain: () => void
   close: () => void
   pick: Pick
+  external: (url: string) => void
 }
 
 // Keep the toolbar at the selection's edge while the answer grows away from it.
@@ -76,21 +78,34 @@ function Explanation({
   study,
   books,
   pick,
+  external,
   pin,
 }: {
   study: Research
   books: Map<string, Paper>
   pick: Pick
+  external: (url: string) => void
   pin: () => void
 }) {
   const cited = study.findings.flatMap((f) => f.evidence)
+  const web = study.evidence.filter((e) => e.web && cited.includes(e.id))
   const evidence = study.evidence
     .filter((e) => (!cited.length || cited.includes(e.id)) && books.has(e.bookId))
     .sort((a, b) => cited.indexOf(a.id) - cited.indexOf(b.id))
   const visual = evidence.find((e) => e.to.kind !== 'passage')
   const original = evidence.find((e) => e.bookId !== study.mainId)
-  const item = original ?? visual ?? evidence[0]
-  const book = item && books.get(item.bookId)
+  // Keep the most useful source first, but also show the page that supports
+  // a paper-specific fact when the definition came from somewhere else.
+  const first = original ?? visual ?? evidence[0]
+  const links = first
+    ? [
+        first,
+        ...evidence.filter(
+          (e) => e.bookId !== first.bookId || e.to.page !== first.to.page || e.to.kind !== first.to.kind,
+        ),
+      ]
+    : []
+  const visualBook = visual && books.get(visual.bookId)
   const findings = study.findings.filter((f) => f.answer && f.answer !== study.summary)
   return (
     <div className="selection-explanation">
@@ -121,20 +136,39 @@ function Explanation({
           <p>No explanation was available for this selection.</p>
         )}
         {study.limitation && <small>{study.limitation}</small>}
-        {item && book && (
-          <>
-            <button
-              className="selection-source"
-              title={'Open ' + (item.title || book.title) + ' excerpt in the sidebar'}
-              onClick={() => pick(book, sourceExcerpt(item.to), item.text)}
-            >
-              <span>{item.source || item.title || book.title}</span>
-              {item.to.kind !== 'passage' && <span>· {item.to.label}</span>}
-              p. {item.to.page + 1} <ArrowUpRight size={12} />
-            </button>
-            {item.to.kind !== 'passage' && <ClipView book={book} to={item.to} excerpt={item.text} />}
-          </>
-        )}
+        {web.map((e) => (
+          <button
+            type="button"
+            key={e.id}
+            className="selection-source web-link"
+            title={e.title}
+            aria-label={'Open web source ' + e.title}
+            onClick={() => external(e.web!)}
+          >
+            <Globe size={12} />
+            <span>{e.source}</span>
+            <ArrowUpRight size={12} />
+          </button>
+        ))}
+        {links.map((item) => {
+          const book = books.get(item.bookId)
+          return (
+            book && (
+              <button
+                key={item.id}
+                type="button"
+                className="selection-source"
+                title={'Open ' + (item.title || book.title) + ' excerpt in the sidebar'}
+                onClick={() => pick(book, sourceExcerpt(item.to), item.text)}
+              >
+                <span>{item.source || item.title || book.title}</span>
+                {item.to.kind !== 'passage' && <span>· {item.to.label}</span>}
+                p. {item.to.page + 1} <ArrowUpRight size={12} />
+              </button>
+            )
+          )
+        })}
+        {visual && visualBook && <ClipView book={visualBook} to={visual.to} excerpt={visual.text} />}
       </div>
     </div>
   )
@@ -151,6 +185,7 @@ export function SelectionPopover({
   pin,
   explain,
   close,
+  external,
   pick,
 }: Props) {
   const panel = !!native && !!(study || auto)
@@ -218,7 +253,7 @@ export function SelectionPopover({
       </div>
       {panel &&
         (state === 'complete' && study ? (
-          <Explanation {...{ study, books, pick, pin }} />
+          <Explanation {...{ study, books, pick, pin, external }} />
         ) : pending && study?.preview ? (
           <div className="selection-explanation" aria-busy="true">
             <div className="selection-title">

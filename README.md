@@ -2,7 +2,7 @@
 
 PaperPane is a PDF reader for research papers on the Mac. Click a figure, a footnote, an appendix or a citation and it opens beside the paragraph you’re reading. You can keep several things open at once without losing your place.
 
-**[Download PaperPane for Mac](https://github.com/pleask/PaperPane/releases/download/v0.6.2/PaperPane-0.6.2-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.6.2)
+**[Download PaperPane for Mac](https://github.com/pleask/PaperPane/releases/download/v0.6.3/PaperPane-0.6.3-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.6.3)
 
 [![Opening the Vision Transformer diagram beside the paragraph that cites it. Click for the full demo.](docs/demo.gif)](https://github.com/pleask/PaperPane/releases/download/v0.5.1/PaperPane-demo.mp4)
 
@@ -34,7 +34,7 @@ PaperPane follows your Mac’s appearance. In dark mode, printed pages turn deep
 
 Choose **Sign in with ChatGPT** at the bottom of the sidebar to enable questions and explanations. PaperPane includes Codex and uses your own ChatGPT plan. You don’t need a separate installation or an API key.
 
-Select a term, equation or value for an explanation. If the authors give a setting without explaining it, PaperPane can follow the citation and show you the relevant passage in the original paper.
+Select a term, equation or value for an explanation. If the authors give a setting without explaining it, PaperPane can follow the citation and show you the relevant passage in the original paper. If the papers still leave a term unexplained, PaperPane searches the web for the concept and links to the pages it used.
 
 Press **⌘K** to ask a question. With the guide open, try _How many mistakes did the new method make?_ Then ask _If it made twice as many, how would that compare with the old method?_ You can check the answer against the original pages in the sidebar.
 
@@ -42,7 +42,7 @@ Press **⌘K** to ask a question. With the guide open, try _How many mistakes di
 
 You can read, annotate and export local PDFs offline. PaperPane saves your notes on this Mac and keeps them out of AI requests. Opening a citation or following one during an explanation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, Terra can search for a copy using the published title. You can also attach a PDF yourself.
 
-When you use AI, OpenAI receives your question or selection and relevant evidence, which may include text, figures and earlier answers. **Automatic explanations are on by default after sign-in.** You can turn them off before signing in or later from the document title menu. See [data and account settings](docs/reading.md#model-use-and-limits) before working with sensitive papers.
+When you use AI, OpenAI receives your question or selection and relevant evidence, which may include text, figures and earlier answers. **Automatic explanations and web lookup are on by default after sign-in.** For a missing definition, a separate search can receive a short topic such as _linear learning rate warmup_. PaperPane visits the results to check their contents. You can disable automatic explanations before signing in. The document title menu also lets you turn off web lookup separately. See [data and account settings](docs/reading.md#model-use-and-limits) before working with sensitive papers.
 
 ## More information
 

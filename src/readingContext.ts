@@ -13,7 +13,7 @@ import type {
 } from './researchTypes.ts'
 
 export type Entry = { item: EvidenceItem; data: ResearchText }
-export type LocalExcerpt = Evidence & { bookId: string }
+export type LocalExcerpt = Evidence & { bookId: string; web?: string }
 export type Group = { detail: Omit<SidebarItem, 'evidence'>; items: LocalExcerpt[] }
 
 export function paperTitle(book: Paper) {
@@ -91,7 +91,7 @@ export function readCards(
 ) {
   const sources = new Map<string, OpenDocument>()
   const searchable = new Set<Paper>([main])
-  const include = (bookId: string, title?: string, name?: string, full = false) => {
+  const include = (bookId: string, title?: string, name?: string, full = false, web = false) => {
     if (bookId === main.id) return
     const p = books.get(bookId)
     const prev = sources.get(bookId)
@@ -104,6 +104,7 @@ export function readCards(
       name: shorten(name || prev?.name || display, 170),
       title: display,
       searchable: fullText,
+      ...(web ? { web: true } : {}),
     })
   }
   if (focus) include(focus.id, undefined, undefined, true)
@@ -148,8 +149,15 @@ export function readCards(
       for (const e of original) {
         if (!e.text.trim()) continue
         if (!sources.has(e.bookId))
-          include(e.bookId, e.title, e.source === 'This paper' ? undefined : e.source)
-        items.push({ bookId: e.bookId, to: e.to, text: e.text, section: e.section, refs: [] })
+          include(e.bookId, e.title, e.source === 'This paper' ? undefined : e.source, false, !!e.web)
+        items.push({
+          bookId: e.bookId,
+          to: e.to,
+          text: e.text,
+          section: e.section,
+          refs: [],
+          ...(e.web ? { web: e.web } : {}),
+        })
       }
       const latest = card === recent
       const budget = Math.min(remaining, latest ? 6000 : reserve)
@@ -192,7 +200,7 @@ export function readCards(
         return fallback.map((hit) => ({ ...hit, bookId: p.id }))
       })
   }
-  return { sources, searchable, source, groups, search }
+  return { sources, searchable, source, groups, search, include }
 }
 
 // ID space is per question. Reuse a single entry when a saved answer and a

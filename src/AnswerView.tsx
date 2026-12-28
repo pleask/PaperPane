@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import {
   ArrowUpRight,
+  Globe,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -64,6 +65,25 @@ function Evidence({
     !section.detail.startsWith(section.label)
       ? section.label + ' · ' + section.detail
       : section?.label
+  if (item.web)
+    return (
+      <div className="answer-evidence" data-evidence={item.id}>
+        <button
+          type="button"
+          className="evidence-web web-link"
+          onClick={() => reader.external(item.web!)}
+          title={title}
+          aria-label={'Open web source ' + title}
+        >
+          <Globe size={14} />
+          <span>
+            <strong>{source}</strong>
+            {title}
+          </span>
+          <ArrowUpRight size={14} />
+        </button>
+      </div>
+    )
   return (
     <div className="answer-evidence" data-evidence={item.id}>
       <div className="evidence-line">

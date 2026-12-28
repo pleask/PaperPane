@@ -100,10 +100,10 @@ function searchEvents(report) {
       } catch {
         continue
       }
-      if (event?.type === 'turn.started') report('Terra is looking for an open copy…')
+      if (event?.type === 'turn.started') report('starting')
       if (event?.item?.type !== 'web_search') continue
-      if (event.type === 'item.started') report('Terra is searching academic sites…')
-      if (event.type === 'item.completed') report('Terra is reviewing the search results…')
+      if (event.type === 'item.started') report('searching')
+      if (event.type === 'item.completed') report('reviewing')
     }
   }
 }
@@ -199,7 +199,7 @@ function jpegCrop(image) {
   fail()
 }
 // The CLI sees a disposable working directory, optional cropped images, and a prompt over stdin.
-// Only citation lookups have web access. Questions and rankings run offline with respect to search.
+// Only isolated citation and public concept lookups have web access.
 async function codexJson({
   prompt,
   schema,
@@ -214,8 +214,9 @@ async function codexJson({
   if (!Array.isArray(images) || images.length > 3 || (search && images.length))
     throw Error('Unsupported image request.')
   const crops = Array.from(images, jpegCrop)
-  const timeout =
-    search || !Number.isSafeInteger(timeoutMs) ? 20000 : Math.max(1000, Math.min(timeoutMs, 45000))
+  const timeout = !Number.isSafeInteger(timeoutMs)
+    ? 20000
+    : Math.max(1000, Math.min(timeoutMs, search ? 28000 : 45000))
   const deadline = AbortSignal.timeout(timeout)
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline
   if (stop?.aborted) throw Error('Cancelled.')
@@ -273,7 +274,7 @@ async function codexJson({
     if (deadline.aborted)
       throw Error(
         search
-          ? 'Terra could not find a paper within 20 seconds.'
+          ? 'Terra could not complete the search within ' + timeout / 1000 + ' seconds.'
           : 'Terra could not ' + purpose + ' within ' + timeout / 1000 + ' seconds.',
       )
     throw error

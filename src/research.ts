@@ -162,11 +162,16 @@ function findMain(book: Paper, study: Research) {
   }
   return primary
 }
-async function withToken<T>(signal: AbortSignal, operation: (token: string) => Promise<T>) {
+async function withToken<T>(
+  signal: AbortSignal,
+  operation: (token: string) => Promise<T>,
+  kind: 'research' | 'lookup' = 'research',
+) {
   signal.throwIfAborted()
   const token = crypto.randomUUID()
   const stop = () => {
-    void native?.cancelResearch(token).catch(() => {})
+    if (kind === 'lookup') void native?.cancelLookup(token).catch(() => {})
+    else void native?.cancelResearch(token).catch(() => {})
   }
   signal.addEventListener('abort', stop, { once: true })
   try {
@@ -229,9 +234,13 @@ function missingDefinition(answer: Answer, allowPartial = false) {
     .join(' ')
     .trim()
   if (!explanation) return true
-  return /\b(no (?:further |additional |more )?(?:details?|information|explanation|definition)|(?:not|isn’t|isn't|doesn’t|doesn't) (?:further )?(?:defin|explain|describ|specif)|(?:only|merely) (?:mentions?|names?|lists?|refers to))\w*/i.test(
-    explanation,
-  )
+  // A caveat can justify looking for more evidence. It should not erase
+  // a sourced explanation when the paper omits an incidental detail, e.g.
+  // "Warmup increases the learning rate. Its duration is not specified."
+  const gap =
+    /\b(no (?:further |additional |more )?(?:details?|information|explanation|definition)|(?:not|isn’t|isn't|doesn’t|doesn't) (?:further )?(?:defin|explain|describ|specif)|(?:only|merely) (?:mentions?|names?|lists?|refers to))\w*/i
+  if (!allowPartial) return gap.test(explanation)
+  return explanation.split(/(?<=[.!?])\s+/).every((sentence) => gap.test(sentence))
 }
 
 export async function investigate(book: Paper, base: Research, ctx: Context) {
@@ -283,6 +292,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     const item: EvidenceItem = {
       id,
       bookId,
+      ...(e.web ? { web: e.web } : {}),
       to,
       text,
       section,
@@ -297,7 +307,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     const data = {
       id,
       source,
-      page: to.page + 1,
+      page: e.web ? 0 : to.page + 1,
       label: shorten(to.label, 225),
       section: heading(section),
       text: text.slice(0, 3500),
@@ -453,9 +463,18 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   }
   // Share the excerpt budget across the main paper, cited sources and
   // sidebar items so one long answer cannot displace the main document.
+  const webHits: Entry[] = []
   const collect = () =>
-    chooseEvidence([anchor, home, ...targets.map((t) => groups.get(t.id) ?? []), ...sides, ...open])
-  const answerFrom = async (rows: Entry[]): Promise<Answer> => {
+    chooseEvidence([
+      anchor,
+      home,
+      ...targets.map((t) => groups.get(t.id) ?? []),
+      webHits,
+      ...sides,
+      ...open,
+    ])
+  let lastImageId: string | undefined
+  const answerFrom = async (rows: Entry[], illustration?: Entry): Promise<Answer> => {
     if (!rows.length)
       return {
         summary: '',
@@ -464,11 +483,15 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
           'No relevant passages were found. Try a more specific term or select the passage on the page.',
       }
     publish({
-      progress: base.explain
-        ? groups.size
-          ? 'Reading the source…'
-          : 'Reading the surrounding text…'
-        : 'Writing an answer with sources…',
+      progress: illustration
+        ? 'Reading ' + illustration.data.label + ' on page ' + illustration.data.page + '…'
+        : webHits.length
+          ? 'Checking the explanation against the sources…'
+          : base.explain
+            ? groups.size
+              ? 'Reading the source…'
+              : 'Reading the surrounding text…'
+            : 'Writing an answer with sources…',
       evidence: rows.slice(0, Math.max(3, targets.length + 1)).map((e) => e.item),
     })
     // Prefer the pictured sidebar objects when the question refers to them.
@@ -484,7 +507,12 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     const visualRows = base.explain
       ? explanationImages(rows, base, targets.length > 0)
       : [...rows].sort((a, b) => priority(b) - priority(a))
-    const visuals = await imagesFor(visualRows, ctx, base.explain ? 1 : 3)
+    const visuals = await imagesFor(
+      illustration ? [illustration] : visualRows,
+      ctx,
+      base.explain ? 1 : 3,
+    )
+    lastImageId = visuals[0]?.id
     const payload: AnswerInput = {
       ...request,
       ...frame(rows),
@@ -539,11 +567,13 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   let answer = await answerFrom(rows)
   const term = normal(selected || '')
   const allowBackground = canSuggestBackground(term)
+  const webSearch = base.web && base.explain && base.follow ? bridge.searchConcept : undefined
   const topic = shorten(term, 160)
-  const refresh = async () => {
+  const refresh = async (requireNewSource = false) => {
     await retrieve()
     const more = collect()
-    if (!more.some((e) => !rows.some((prev) => prev.data.id === e.data.id))) return
+    const added = more.filter((e) => !rows.some((prev) => prev.data.id === e.data.id))
+    if (!added.length || (requireNewSource && !added.some((e) => e.data.source.startsWith('r')))) return
     const updated = await answerFrom(more)
     // A broader search can still return less evidence than the first one.
     // Keep a useful, cited partial answer if the second pass draws a blank.
@@ -551,6 +581,30 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     rows = more
     answer = updated
   }
+  // PDF text extraction can flatten or lose a formula. If the missing
+  // evidence is a specific numbered object in this paper, show the model
+  // the printed object once before looking outside the paper.
+  let checkedObject = false
+  const checkObject = async (hint: string) => {
+    if (checkedObject || !focus || targets.length || !missingDefinition(answer)) return
+    const named = labels(hint).filter((s) => /^(fi|eq|ta)/.test(s))
+    if (!named.length) return
+    const hits = entries(scoped(focus, evidenceFor(focus, hint, 5, 'explanation')))
+    const object = hits.find(
+      ({ item }) => isVisual(item.to) && labels(item.to.label).some((s) => named.includes(s)),
+    )
+    if (!object || object.data.id === lastImageId) return
+    checkedObject = true
+    const passages = focus === book ? home : anchor
+    passages.splice(1, 0, object, ...hits.filter((e) => e !== object))
+    const more = collect()
+    if (!more.some((e) => e.data.id === object.data.id)) return
+    const updated = await answerFrom(more, object)
+    if (missingDefinition(updated, true) && !missingDefinition(answer, true)) return
+    rows = more
+    answer = updated
+  }
+  if (base.explain && base.anchor && !answer.lookup) await checkObject(answer.limitation)
   // When the local pass identifies a specific linked method, open that
   // reference immediately. Keep the broader search for ambiguous cases.
   const lead = answer.lookup
@@ -573,7 +627,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     base.explain &&
     base.follow &&
     term &&
-    (references.length || allowBackground) &&
+    (references.length || allowBackground || webSearch) &&
     missingDefinition(answer)
   ) {
     // A unique citation on the same printed line is still usable if the
@@ -587,6 +641,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     const linked =
       base.anchor && focus && lines.length ? refsFor(focus.sheets[base.anchor.page], lines) : []
     const adjacent = linked.length === 1 && focus ? ids.get(refKey(focus.id, linked[0])) : undefined
+    let concept = ''
     publish({ progress: 'Checking which paper explains this…', preview: undefined })
     try {
       let plan: Plan
@@ -597,6 +652,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
               ...request,
               ...frame(local),
               definition: true,
+              allowWeb: !!webSearch,
               gap: shorten(answer.limitation || answer.findings[0]?.answer || '', 460),
               references,
               outline: [],
@@ -610,6 +666,8 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
         if (!adjacent || targets.length) throw error
         plan = { query: '', targets: [] }
       }
+      if (!plan.targets.length && !plan.backgroundTitle && plan.query) await checkObject(plan.query)
+      concept = plan.webConcept || ''
       const proposed = plan.backgroundTitle?.trim() || ''
       const matched =
         proposed && references.find((r) => r.title && titleKey(r.title) === titleKey(proposed))
@@ -622,7 +680,13 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
         if (!suggestions.some((t) => t.id === matched.id))
           suggestions.unshift({ id: matched.id, topic, query: plan.query })
       }
-      if (!suggestions.length && !background && adjacent && !targets.length) {
+      if (
+        !suggestions.length &&
+        !background &&
+        adjacent &&
+        !targets.length &&
+        missingDefinition(answer)
+      ) {
         suggestions.push({ id: adjacent, topic, query: plan.query || answer.limitation || topic })
       }
       for (const target of suggestions) {
@@ -643,9 +707,12 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
           if (hits.length) groups.set(target.id, [...hits, ...prior])
         }
       }
-      // Avoid a second pass over the same text when the only new lead
-      // is a background paper. Include any extra local hits with that PDF.
-      if (targets.length > records.length || !background) await refresh()
+      // Read new cited passages before trying external sources. When the
+      // planner has only a background lead, include any new local hits in
+      // that answer instead of asking twice about the same paper.
+      const pendingBackground = background || (webSearch && concept)
+      if (targets.length > records.length || suggestions.length || !pendingBackground)
+        await refresh(!!pendingBackground)
       if (background && missingDefinition(answer)) {
         const ref = backgroundPaper(
           background,
@@ -657,12 +724,54 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
           const id = 'r' + (originals.size + 1)
           originals.set(id, { owner: book, ref })
           targets.push({ id, topic: term, query })
-          await refresh()
+          await refresh(!!(webSearch && concept))
         }
       }
     } catch (error) {
       signal.throwIfAborted()
       warnings.push('The additional source lookup failed. ' + shorten(explain(error), 150))
+    }
+    // Use only the planner's public topic, never the selection, a local
+    // query, a document title or a question as a web-search fallback.
+    const needsWeb = webSearch && concept && missingDefinition(answer)
+    let webProblem = ''
+    if (needsWeb) {
+      publish({ progress: 'Searching the web for an explanation…', preview: undefined })
+      try {
+        const hits = await withToken(
+          signal,
+          async (token) => {
+            const off = bridge.onLookupProgress?.((event) => {
+              if (event.token === token && !signal.aborted) publish({ progress: event.message })
+            })
+            try {
+              return await webSearch(concept, token)
+            } finally {
+              off?.()
+            }
+          },
+          'lookup',
+        )
+        for (const hit of hits) {
+          const name = 'Web · ' + hit.host
+          const bookId = 'web:' + hit.url.split('#')[0]
+          library.include(bookId, hit.title, name, false, true)
+          webHits.push(
+            entry({
+              bookId,
+              web: hit.url,
+              text: hit.text,
+              refs: [],
+              to: { kind: 'passage', page: 0, y: 0, label: name },
+            }),
+          )
+        }
+        await refresh()
+      } catch (error) {
+        signal.throwIfAborted()
+        webProblem = 'The web search failed. ' + shorten(explain(error), 145)
+        if (!webHits.length) await refresh()
+      }
     }
     if (missingDefinition(answer, true)) {
       const checked = records.filter((r) => r.status === 'ready').map((r) => refLabel(r.ref))
@@ -677,9 +786,17 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       answer = {
         summary: '',
         findings: [],
-        limitation: failed.length
-          ? limitation + ' I couldn’t open ' + failed.map((r) => refLabel(r.ref)).join(' or ') + '.'
-          : limitation,
+        limitation: [
+          limitation,
+          failed.length
+            ? 'I couldn’t open ' + failed.map((r) => refLabel(r.ref)).join(' or ') + '.'
+            : '',
+          needsWeb
+            ? webProblem || 'I couldn’t verify an explanation on the web for “' + concept + '”.'
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
       }
     }
   }

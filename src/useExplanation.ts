@@ -13,6 +13,7 @@ export function useExplanation(
   selection: Selected | undefined,
   auto: boolean,
   follow: boolean,
+  web: boolean,
   library: Library,
 ) {
   const [state, set] = useState<{ at: Selected; study: Research }>()
@@ -26,7 +27,16 @@ export function useExplanation(
   useEffect(() => {
     if (!native || !selection || (!auto && manual?.at !== selection)) return
     const { book, quote, at } = selection
-    const key = JSON.stringify([book.id, book.stamp, at.page, at.y, at.boxes?.[0]?.x, quote, follow])
+    const key = JSON.stringify([
+      book.id,
+      book.stamp,
+      at.page,
+      at.y,
+      at.boxes?.[0]?.x,
+      quote,
+      follow,
+      web,
+    ])
     const cached = cache.current.get(key)
     if (cached) {
       set({ at: selection, study: cached })
@@ -39,6 +49,7 @@ export function useExplanation(
       explain: true,
       anchor: at,
       follow,
+      web,
       status: 'working',
       progress: 'Reading this passage…',
       mainId: book.id,
@@ -70,7 +81,7 @@ export function useExplanation(
       clearTimeout(timer)
       controller.abort()
     }
-  }, [selection, auto, follow, manual])
+  }, [selection, auto, follow, web, manual])
   return {
     study: selection && state?.at === selection ? state.study : undefined,
     run: () => {
