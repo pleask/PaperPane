@@ -1,4 +1,5 @@
 import type { PlanInput, Plan, AnswerInput, Answer } from './researchTypes.ts'
+import type { FolderNotes } from './folderNotes.ts'
 import type { Source } from './paper.ts'
 export type LookupUpdate = { message: string; received?: number; total?: number }
 export type IndexLimit = { service: 'OpenAlex' | 'arXiv'; retryAt: number }
@@ -30,6 +31,8 @@ interface Bridge {
     token: string,
     hint: { author?: string; coauthor?: string; year?: number },
   ) => Promise<Source | { publisherDOI?: string; limit?: IndexLimit }>
+  folderNotes?: (id: string, hash: string) => Promise<Pick<FolderNotes, 'notes' | 'skipped'>>
+  saveFolderNote?: (id: string, hash: string, change: unknown) => Promise<void>
   recent: () => Promise<Recent[]>
   read: (id: string) => Promise<Source>
   dropped: (f: File) => Promise<Source>
@@ -79,8 +82,8 @@ export async function load(id: string): Promise<Source> {
   return native.read(id)
 }
 export async function fromFile(file: File): Promise<Source> {
-  if (!file.name.toLowerCase().endsWith('.pdf')) throw Error('Choose a PDF file.')
-  if (native) return native.dropped(file)
+  if (native && /\.(pdf|html?)$/i.test(file.name)) return native.dropped(file)
+  if (!file.name.toLowerCase().endsWith('.pdf')) throw Error('Choose a PDF or saved webpage.')
   const data = new Uint8Array(await file.arrayBuffer())
   const key = await crypto.subtle.digest('SHA-256', data)
   return {

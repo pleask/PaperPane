@@ -3,6 +3,8 @@
 export const desktopFiles = [
   'account.cjs',
   'arxiv.cjs',
+  'companion.cjs',
+  'snapshot.cjs',
   'find-paper.cjs',
   'main.cjs',
   'preload.cjs',

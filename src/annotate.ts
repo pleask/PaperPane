@@ -11,6 +11,7 @@ export type Annotation = {
   rect: number[]
   quads: number[]
   id: string
+  author?: string
 }
 const colours = {
   Honey: [242, 195, 92],
@@ -31,7 +32,7 @@ export function pageAnnotations(notes: Note[], view: View) {
   const occupied: number[] = []
   const side = Math.min(18, view.width * 0.042, view.height * 0.06)
   for (const n of notes) {
-    if (n.deleted) continue
+    if (n.deleted || n.origin?.unplaced) continue
     const { to } = n
     const boxes = to.boxes?.filter((b) => b.h > 0 && b.w > 0) || []
     const quads = boxes.flatMap((b) => corners(view, b))
@@ -45,7 +46,10 @@ export function pageAnnotations(notes: Note[], view: View) {
       while (occupied.some((old) => Math.abs(old - y) < side + 2) && y > side + 4) y -= side + 3
       occupied.push(y)
       points = corners(view, {
-        x: 0.028,
+        x:
+          n.origin?.kind === 'zotero' && !n.origin.web && to.x !== undefined
+            ? clamp(to.x, 0, 1 - side / view.width)
+            : 0.028,
         y: y / view.height,
         w: side / view.width,
         h: side / view.height,
@@ -56,9 +60,12 @@ export function pageAnnotations(notes: Note[], view: View) {
     const label = ['page', 'passage'].includes(to.kind) ? '' : to.label
     marks.push({
       page: to.page,
-      id: n.id,
+      id: n.origin ? n.id.split('/').at(-1)! : n.id,
+      ...(n.origin?.author ? { author: n.origin.author } : {}),
       text: [label, n.text.trim()].filter(Boolean).join('\n\n') || n.quote || to.label,
-      colour: colours[n.colour].map((v) => v / 255),
+      colour: (
+        n.origin?.tint?.match(/[a-f0-9]{2}/gi)?.map((x) => parseInt(x, 16)) || colours[n.colour]
+      ).map((v) => v / 255),
       rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
       quads: quads.flat(),
     })

@@ -1,7 +1,7 @@
 {
   "name": "paperpane",
   "productName": "PaperPane",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "private": true,
   "description": "A Mac PDF reader that opens figures, sections and cited papers alongside the page you are reading.",
   "type": "module",
@@ -18,7 +18,7 @@
     "test:terra": "node tests/terra-smoke.cjs",
     "package": "npm run build && node tools/package.mjs",
     "dmg": "npm run package && node tools/installer.mjs && node tools/distribute.mjs",
-    "test:native": "node tests/native.mjs",
+    "test:native": "node tests/native.mjs && node tests/companions-ui.mjs",
     "format": "prettier --write .",
     "check": "npm run typecheck && npm test && prettier --check ."
   },

@@ -1,4 +1,4 @@
-import { PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib'
 import type { Annotation } from './annotate.ts'
 
 export async function appendAnnotations(bytes: Uint8Array, marks: Annotation[]) {
@@ -13,6 +13,26 @@ export async function appendAnnotations(bytes: Uint8Array, marks: Annotation[]) 
       )
   )
     throw Error('Cannot rewrite a signed PDF')
+  // The hidden links mark positions in our in-memory HTML print only.
+  // They have no reading function in a PDF sent to another reader.
+  for (const page of doc.getPages()) {
+    const links = page.node.Annots()
+    if (!links) continue
+    for (let i = links.size() - 1; i >= 0; i--) {
+      const ann = ctx.lookup(links.get(i))
+      if (!(ann instanceof PDFDict)) continue
+      const action = ctx.lookup(ann.get(PDFName.of('A')))
+      if (!(action instanceof PDFDict)) continue
+      const url = ctx.lookup(action.get(PDFName.of('URI')))
+      if (
+        (url instanceof PDFString || url instanceof PDFHexString) &&
+        url.decodeText().startsWith('https://paperpane.invalid/mark/')
+      ) {
+        action.delete(PDFName.of('URI'))
+        links.remove(i)
+      }
+    }
+  }
   const transparency = ctx.register(ctx.obj({ Type: 'ExtGState', ca: 0.48, CA: 0.48, BM: 'Multiply' }))
   const number = (n: number) => n.toFixed(4)
   for (const mark of marks) {
@@ -49,7 +69,7 @@ export async function appendAnnotations(bytes: Uint8Array, marks: Annotation[]) 
       ...(highlight ? { QuadPoints: quads } : { Name: 'Comment', Open: false }),
       Contents: PDFHexString.fromText(text),
       C: colour,
-      T: PDFHexString.fromText('PaperPane'),
+      T: PDFHexString.fromText(mark.author || 'PaperPane'),
       NM: PDFHexString.fromText(mark.id),
       AP: { N: ap },
       F: 4,

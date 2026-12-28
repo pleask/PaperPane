@@ -47,3 +47,8 @@ secrets.json
 *.keychain*
 *.cer
 *.crt
+
+# Portable annotations and import manifests
+*.paperpane-*.json
+.zotero.json
+*.shelfclip

@@ -143,7 +143,7 @@ export default function App() {
     if (native)
       void p.firstPageIndexed.then(() => {
         if (p.stopped || books.current.get(p.id) !== p) return
-        const filename = p.name.replace(/\.pdf$/i, '')
+        const filename = p.name.replace(/\.(pdf|html?)$/i, '')
         const title = p.title === filename ? firstPageHeading(p.sheets[0].rows) : p.title
         if (title) save('titles', { ...stored('titles', {}), [p.id]: title })
       })
@@ -158,7 +158,7 @@ export default function App() {
     try {
       const file = await source
       if (!file || token !== serial.current) return
-      busy(reload ? 'Updating PDF…' : 'Opening PDF…')
+      busy(reload ? 'Updating document…' : 'Opening document…')
       const same = owner.current?.id === file.id
       if (same && mode !== 'main' && owner.current) {
         inputHandler.current(mode, owner.current)
@@ -195,7 +195,8 @@ export default function App() {
         inc((i) => i + 1)
         save('last', p.id)
         await native?.watch(p.id, p.stamp)
-        if (reload) tell('PDF refreshed · reading position restored')
+        if (reload) tell('Document refreshed · reading position restored')
+        if (p.notice) tell(p.notice)
         const keep = new Set([p.id, ...restore])
         for (const [id, b] of books.current)
           if (!keep.has(id)) {
@@ -212,7 +213,7 @@ export default function App() {
         ignore.current = true
         void start(load('guide'))
       }
-      if (reload) tell('Couldn’t refresh this PDF yet. Keeping the current copy.')
+      if (reload) tell('Couldn’t refresh this document yet. Keeping the current copy.')
       else err(e)
     } finally {
       if (token === serial.current) busy('')
@@ -280,7 +281,7 @@ export default function App() {
         hidden
         type="file"
         ref={input}
-        accept="application/pdf,.pdf"
+        accept="application/pdf,.pdf,.htm,.html"
         onChange={(e) => {
           const f = e.target.files?.[0]
           if (f) void start(fromFile(f), fileAction.current.mode)
@@ -751,7 +752,7 @@ function Desk({
             <section className="filemenu pop">
               <button onClick={() => command('open')}>
                 <FolderOpen />
-                Open a PDF…<kbd>{mod}O</kbd>
+                Open PDF or saved page…<kbd>{mod}O</kbd>
               </button>
               <button onClick={() => command('beside')}>
                 <PanelRightOpen />
@@ -873,7 +874,9 @@ function Desk({
                   }}
                 >
                   <BookOpen />
-                  <span>Keep original PDF colours</span>
+                  <span>
+                    {book.snapshot ? 'Keep original page colours' : 'Keep original PDF colours'}
+                  </span>
                   {!darkPaper && <Check />}
                 </button>
               )}
@@ -1046,7 +1049,7 @@ function Desk({
               <div
                 className="railcontent"
                 ref={stack.rail}
-                hidden={!!nb.panel && (nb.panel.mode === 'list' || nb.expanded || !cards.length)}
+                hidden={!!nb.panel && (nb.panel.mode !== 'edit' || nb.expanded || !cards.length)}
               >
                 {cards.map(card)}
               </div>
@@ -1081,7 +1084,7 @@ function Desk({
           className="citationFile"
           hidden
           ref={stack.citationFile}
-          accept="application/pdf,.pdf"
+          accept="application/pdf,.pdf,.htm,.html"
           onChange={(e) => {
             const f = e.target.files?.[0]
             if (f) stack.accept(f)

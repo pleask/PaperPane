@@ -1,3 +1,4 @@
+import { attribution } from './folderNotes.ts'
 import { clamp, normal, pagePlace, shorten, type Place, type Pos, type Row } from './core.ts'
 import type { Paper } from './paper.ts'
 
@@ -22,6 +23,18 @@ export type Note = {
   created: number
   updated: number
   deleted?: number
+  origin?: {
+    kind: 'zotero' | 'folder'
+    readOnly: boolean
+    author: string
+    owner?: string
+    uuid?: string
+    tint?: string
+    tags?: string[]
+    unplaced?: boolean
+    web?: boolean
+  }
+  folderPending?: boolean
 }
 
 export function pageNote(at: Pos): Place {
@@ -114,6 +127,9 @@ export function anchors(
   const opened = new Map<string, Paper>()
   for (const book of books.values()) if (book.contentId) opened.set(book.contentId, book)
   return notes.map((n) => {
+    // Folder annotations are bound to this exact document, including when
+    // another open file has identical bytes.
+    if (n.origin) return n
     const source =
       books.get(n.source) ??
       opened.get(revisions[n.source]) ??
@@ -182,6 +198,8 @@ export function findNotes(
         n.text,
         'p. ' + (n.to.page + 1),
         n.colour,
+        attribution(n),
+        ...(n.origin?.tags || []),
       ].join(' '),
     ).toLowerCase()
     return terms.every((t) =>
@@ -201,16 +219,18 @@ export function findNotes(
 }
 export function noteLabel(n: Note) {
   return shorten(
-    n.text
-      .trim()
-      .split('\n')[0]
-      ?.replace(/^#+\s+/, '') ||
-      n.quote ||
-      n.to.label,
+    (n.origin?.author ? n.origin.author + ' · ' : '') +
+      (n.text
+        .trim()
+        .split('\n')[0]
+        ?.replace(/^#+\s+/, '') ||
+        n.quote ||
+        n.to.label),
     90,
   )
 }
 export function sourceLabel(n: Note, to = n.to) {
+  if (n.origin?.unplaced) return n.to.label
   const page = 'p. ' + (to.page + 1)
   if (['passage', 'page'].includes(to.kind)) return page
   return to.label + ' · ' + page
@@ -229,6 +249,7 @@ export function markdown(notes: Note[]) {
     blocks.push('# ' + normal(title), normal(file))
     for (const n of group) {
       blocks.push('## ' + normal(sourceLabel(n)) + (n.pinned ? ' · Pinned' : ''))
+      if (n.origin) blocks.push(attribution(n))
       const quote = n.quote || (n.to.kind === 'footnote' ? n.to.detail : '')
       if (quote)
         blocks.push(

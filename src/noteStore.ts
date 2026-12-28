@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Note } from './notes.ts'
+import { native } from './platform.ts'
 
 // Separate from recent PDFs and AI context. IndexedDB commits per note so
 // one edit never rewrites the library or competes for localStorage space.
@@ -81,11 +82,58 @@ function record(id: string, note: Note | null) {
   emit({ items, saving: true })
   void flush(id, note)
 }
-export function saveNote(note: Note) {
-  record(note.id, note)
+// Keep an on-device recovery copy if the folder is read-only, offline or
+// changes while writing. Only explicitly shared notes use this path.
+const sending = new Set<Note>()
+async function mirror(note: Note) {
+  if (!note.folderPending || sending.has(note)) return
+  sending.add(note)
+  try {
+    if (!native?.saveFolderNote || !note.sourceContent || !note.origin?.uuid)
+      throw Error('Missing document')
+    const { to, created, updated, pinned, colour, text, quote } = note
+    await native.saveFolderNote(note.source, note.sourceContent, {
+      id: note.origin.uuid,
+      remove: !!note.deleted,
+      to,
+      created,
+      updated,
+      pinned,
+      colour,
+      text,
+      quote,
+    })
+    if (state.items.includes(note)) {
+      record(note.id, { ...note, folderPending: false })
+      window.dispatchEvent(new Event('folder-notes-saved'))
+    }
+  } catch {
+    // The pending flag remains in IndexedDB. Do not retry without the user
+    // explicitly requesting it, particularly if the folder is shared.
+  } finally {
+    sending.delete(note)
+    if (note.folderPending && state.items.includes(note)) emit({})
+  }
 }
+export function saveNote(note: Note) {
+  if (note.origin?.readOnly || !state.ready) return
+  if (note.origin?.kind === 'folder') {
+    const pending = { ...note, folderPending: true }
+    record(note.id, pending)
+    void mirror(pending)
+  } else record(note.id, note)
+}
+export function folderStatus(note: Note) {
+  return note.folderPending ? (sending.has(note) ? 'saving' : 'failed') : 'saved'
+}
+export function retryFolder(note: Note) {
+  void mirror(note)
+  emit({})
+}
+
 export function eraseNote(id: string) {
-  if (state.items.find((n) => n.id === id)?.deleted) record(id, null)
+  const note = state.items.find((n) => n.id === id)
+  if (note?.deleted && !note.folderPending && !note.origin?.readOnly) record(id, null)
 }
 export function retryNotes() {
   if (!state.ready) void read()

@@ -4,7 +4,9 @@ const fs = require('node:fs')
 const fsp = require('node:fs/promises')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
-const { createHash } = require('node:crypto')
+const { createHash, randomBytes } = require('node:crypto')
+const companion = require('./companion.cjs')
+const { printSnapshot } = require('./snapshot.cjs')
 const { planResearch, answerResearch } = require('./research.cjs')
 const researchers = new Map()
 const { createReader } = require('./terra-session.cjs')
@@ -49,20 +51,38 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
   },
 ])
+const supported = (name) => /\.(?:pdf|html?)$/i.test(name)
+const opened = new Map()
+const saving = new Map()
+const edits = new Map()
+const profileKey = path.join(app.getPath('userData'), 'notebook-id')
+let owner
+function identity() {
+  if (owner) return owner
+  try {
+    owner = fs.readFileSync(profileKey, 'utf8')
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err
+    owner = randomBytes(12).toString('hex')
+    fs.writeFileSync(profileKey, owner, { flag: 'wx', mode: 0o600 })
+  }
+  if (!/^[a-f0-9]{24}$/.test(owner)) throw Error('Invalid notebook identifier.')
+  return owner
+}
 let window,
   started = false,
   watch,
-  pending = process.argv.slice(app.isPackaged ? 1 : 2).find((x) => x.toLowerCase().endsWith('.pdf'))
+  pending = process.argv.slice(app.isPackaged ? 1 : 2).find(supported)
 const db = path.join(app.getPath('userData'), 'library.json')
 let library = []
 try {
   const parsed = JSON.parse(fs.readFileSync(db, 'utf8'))
   if (Array.isArray(parsed))
-    library = parsed.filter((x) => typeof x.path === 'string' && x.path.toLowerCase().endsWith('.pdf'))
+    library = parsed.filter((x) => typeof x.path === 'string' && supported(x.path))
 } catch {}
 function remember(file) {
   const abs = path.resolve(file)
-  if (!abs.toLowerCase().endsWith('.pdf')) throw Error('Please choose a PDF file.')
+  if (!supported(abs)) throw Error('Please choose a PDF or a saved webpage.')
   const item = {
     id: createHash('sha256').update(abs).digest('hex').slice(0, 32),
     name: path.basename(abs),
@@ -80,15 +100,63 @@ function save() {
 async function read(id) {
   const item = library.find((f) => f.id === id)
   if (!item) throw Error('Open this document again from Finder.')
+  const html = /\.html?$/i.test(item.name)
   const stat = await fsp.stat(item.path)
-  if (!stat.isFile() || stat.size > 350 * 1024 * 1024) throw Error('Choose a PDF smaller than 350 MB.')
+  if (!stat.isFile() || stat.size > (html ? 48 : 350) * 1024 * 1024)
+    throw Error(html ? 'Choose a webpage smaller than 48 MB.' : 'Choose a PDF smaller than 350 MB.')
   const data = await fsp.readFile(item.path)
-  if (!data.subarray(0, 1024).includes('%PDF-')) throw Error('This file is not a PDF.')
+  if (!html && !data.subarray(0, 1024).includes('%PDF-')) throw Error('This file is not a PDF.')
   const localCopy = path.dirname(item.path) !== path.join(app.getPath('userData'), 'Sources')
-  // Same bytes at another path may be a renamed or moved paper. This
-  // local identifier never goes into an answer or a shared PDF.
+  // Printed HTML gets a fresh PDF creation timestamp on each open. Bind notes
+  // to the immutable source bytes, never to a transient print job.
   const contentId = createHash('sha256').update(data).digest('hex')
-  return { id, name: item.name, data: new Uint8Array(data), stamp: stat.mtimeMs, localCopy, contentId }
+  let imported, folder, notice
+  if (localCopy) {
+    try {
+      imported = await companion.zotero(item.path, contentId)
+    } catch {
+      notice = 'Couldn’t read the Zotero annotation file.'
+    }
+    try {
+      const settings = smoke
+        ? path.join(app.getPath('userData'), 'test-settings.json')
+        : path.join(app.getPath('appData'), 'PaperLedge', 'settings.json')
+      const profile = await companion.profile(item.path, identity(), settings)
+      const group = await companion.readFolder(item.path, contentId, profile.owner)
+      const root = await fsp.realpath(path.dirname(item.path))
+      const direct = !(await fsp.lstat(item.path)).isSymbolicLink()
+      folder = { ...profile, ...group, writable: direct }
+      opened.set(id, {
+        profile,
+        contentId,
+        root,
+        stat,
+        direct,
+        versions: new Map(group.notes.filter((n) => n.mine).map((n) => [n.id, n.updated])),
+      })
+    } catch {
+      notice = 'Folder notes are unavailable. You can still save notes on this Mac.'
+    }
+  }
+  if (html && imported?.restricted)
+    throw Error(
+      'This private settings snapshot is kept offline. Open its folder in PaperLedge to inspect the original.',
+    )
+  if (html && imported?.empty)
+    throw Error('This snapshot only recorded a PDF viewer. Open the attached PDF in PaperLedge.')
+  const display = html ? await printSnapshot(data, imported) : { bytes: data }
+  return {
+    id,
+    name: item.name,
+    data: new Uint8Array(display.bytes),
+    stamp: stat.mtimeMs,
+    localCopy,
+    contentId,
+    ...(html ? { snapshot: true, title: display.title } : {}),
+    folder,
+    notice,
+    imported: imported ? { marks: imported.marks, general: imported.general } : undefined,
+  }
 }
 function send(event, payload) {
   if (window && !window.isDestroyed()) window.webContents.send(event, payload)
@@ -108,7 +176,7 @@ function openFile(f) {
 }
 app.on('open-file', (e, file) => {
   e.preventDefault()
-  if (/\.pdf$/i.test(file)) openFile(file)
+  if (supported(file)) openFile(file)
 })
 function handle(channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
@@ -142,7 +210,7 @@ handle('initial', () => {
 handle('open', async () => {
   const r = await dialog.showOpenDialog(window, {
     title: 'Choose a paper',
-    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    filters: [{ name: 'PDFs and saved webpages', extensions: ['pdf', 'html', 'htm'] }],
     properties: ['openFile'],
   })
   if (r.canceled || !r.filePaths.length) return null
@@ -151,6 +219,57 @@ handle('open', async () => {
 handle('drop', (f) => read(remember(f).id))
 handle('recent', () => library.slice(0, 15).map(({ id, name }) => ({ id, name })))
 handle('read', (id) => read(id))
+function known(id, contentId) {
+  const item = library.find((i) => i.id === id)
+  const info = opened.get(id)
+  if (!item || !info || info.contentId !== contentId)
+    throw Error('Reopen the document to update folder notes.')
+  return { file: item.path, info }
+}
+handle('folder-notes', async (id, contentId) => {
+  const { file, info } = known(id, contentId)
+  if ((await fsp.realpath(path.dirname(file))) !== info.root) throw Error('Folder changed.')
+  return companion.readFolder(file, contentId, info.profile.owner)
+})
+handle('save-folder-note', async (id, contentId, change) => {
+  const { file, info } = known(id, contentId)
+  const key = id + '/' + change.id
+  edits.set(key, change)
+  const prior = saving.get(id)
+  // Coalesce rapid typing here, in the process which stays alive while
+  // pending saves finish, even if the reader window has already closed.
+  const pause = new Promise((r) => setTimeout(r, 180))
+  const next = (prior || Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      await pause
+      if (edits.get(key) !== change) return
+      edits.delete(key)
+      const st = await fsp.lstat(file)
+      if (
+        !info.direct ||
+        !st.isFile() ||
+        st.dev !== info.stat.dev ||
+        st.ino !== info.stat.ino ||
+        st.mtimeMs !== info.stat.mtimeMs ||
+        st.size !== info.stat.size ||
+        (await fsp.realpath(path.dirname(file))) !== info.root
+      )
+        throw Error('Document changed. Reopen it to update folder notes.')
+      await companion.writeOne(file, contentId, info.profile, {
+        ...change,
+        base: info.versions.get(change.id),
+      })
+      if (change.remove) info.versions.delete(change.id)
+      else info.versions.set(change.id, change.updated)
+    })
+  saving.set(id, next)
+  try {
+    await next
+  } finally {
+    if (saving.get(id) === next) saving.delete(id)
+  }
+})
 async function withLookup(token, run) {
   if (typeof token !== 'string' || !/^[\da-f-]{36}$/.test(token) || searches.has(token))
     throw Error('Invalid search request.')
@@ -503,7 +622,7 @@ app.whenReady().then(async () => {
       submenu: [
         action('New note', 'CmdOrCtrl+N', 'new-note'),
         action('Highlight in Notes', 'CmdOrCtrl+Shift+H', 'highlight'),
-        action('Open PDF…', 'CmdOrCtrl+O', 'open'),
+        action('Open document…', 'CmdOrCtrl+O', 'open'),
         action('Open alongside…', 'CmdOrCtrl+Shift+O', 'beside'),
         { type: 'separator' },
         { role: 'close' },
@@ -546,7 +665,12 @@ app.on('activate', () => {
   if (!window && app.isReady()) create()
 })
 app.on('window-all-closed', () => app.quit())
-app.on('before-quit', () => {
+app.on('before-quit', (e) => {
+  if (saving.size) {
+    e.preventDefault()
+    void Promise.allSettled([...saving.values()]).then(() => app.quit())
+    return
+  }
   account?.close()
   stopResearch()
   stopWatching()

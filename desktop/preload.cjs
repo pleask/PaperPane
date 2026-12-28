@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('paperPane', {
       }
     : undefined,
   initial: call('initial'),
+  folderNotes: call('folder-notes'),
+  saveFolderNote: call('save-folder-note'),
   exportNotes: call('export-notes'),
   exportAnnotations: call('export-annotations'),
   open: call('open'),

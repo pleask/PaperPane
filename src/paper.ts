@@ -1,3 +1,5 @@
+import { generalNote, importedNote, markerURL, type FolderNotes, type Imported } from './folderNotes.ts'
+import type { Note } from './notes.ts'
 import { sectionHeadings } from './sections.ts'
 import { clipBounds } from './clips.ts'
 import { printedLabel } from './clipGeometry.ts'
@@ -33,6 +35,11 @@ export type Source = {
   contentId?: string
   stamp?: number
   localCopy?: boolean
+  snapshot?: boolean
+  title?: string
+  folder?: FolderNotes
+  imported?: Imported
+  notice?: string
 }
 const base = (dir: string) => new URL('./' + dir + '/', document.baseURI).href
 type RawDest = string | any[] | null
@@ -60,6 +67,11 @@ export class Paper {
   stamp: number
   contentId?: string
   localCopy: boolean
+  snapshot: boolean
+  folder?: FolderNotes
+  notice?: string
+  imported: Note[] = []
+  private sourceNotes?: Imported
   pdf: PDFDocumentProxy
   sheets: Sheet[] = []
   outline: Place[] = []
@@ -76,7 +88,11 @@ export class Paper {
     this.pdf = pdf
     this.id = file.id
     this.name = file.name
-    this.title = file.name.replace(/\.pdf$/i, '')
+    this.title = file.title || file.name.replace(/\.(pdf|html?)$/i, '')
+    this.snapshot = !!file.snapshot
+    this.sourceNotes = file.imported
+    this.folder = file.folder
+    this.notice = file.notice
     this.stamp = file.stamp || 0
     this.contentId = file.contentId
     this.localCopy = Boolean(file.localCopy)
@@ -120,6 +136,8 @@ export class Paper {
       indexed: false,
       label: labels?.[i] || String(i + 1),
     }))
+    const general = generalNote(book, file.imported?.general)
+    if (general) book.imported.push(general)
     return book
   }
   async close() {
@@ -233,6 +251,26 @@ export class Paper {
     for (const to of this.destinations.values()) {
       if (to.kind === 'footnote' && !to.regions) Object.assign(to, pagePlace(to.page, to.y))
     }
+    // Preserve comments whose selectors no longer resolve, without guessing
+    // a page or placing an annotation beside the wrong paragraph.
+    if (this.sourceNotes) {
+      const ids = new Set(this.imported.map((note) => note.id))
+      for (const mark of this.sourceNotes.marks) {
+        const id = 'zotero/' + this.id + '/' + mark.key
+        if (ids.has(id)) continue
+        const note = generalNote(this, {
+          author: mark.author,
+          created: mark.created,
+          text: mark.text || mark.quote || 'This marker has no comment.',
+        })
+        if (note) {
+          note.id = id
+          note.to.label = 'Original position unavailable'
+          this.imported.push(note)
+        }
+      }
+      this.sourceNotes = undefined
+    }
     this.enrich()
     this.index = new PassageIndex(this.sheets)
     this.ready = true
@@ -247,6 +285,25 @@ export class Paper {
       p.getTextContent().catch(() => ({ items: [] })),
       p.getAnnotations({ intent: 'display' }).catch(() => []),
     ])
+    if (this.sourceNotes?.marks.length) {
+      // Chromium emits a link rectangle at the first printable line of a
+      // marked HTML element. PDF annotations use Zotero's native page space.
+      for (const mark of this.sourceNotes.marks) {
+        let bounds = mark.page === n ? mark.rects : undefined
+        if (this.snapshot && mark.selector) {
+          const link = ann.find((a) => a.url === markerURL + mark.key && a.rect)
+          if (link) bounds = [link.rect]
+        }
+        if (!bounds?.length) continue
+        const note = importedNote(
+          this,
+          mark,
+          n,
+          bounds.map((b) => rect(v, b)),
+        )
+        if (note && !this.imported.some((x) => x.id === note.id)) this.imported.push(note)
+      }
+    }
     const words: Row[] = []
     for (const item of content.items) {
       if (!('str' in item) || !item.str.trim()) continue
@@ -258,7 +315,7 @@ export class Paper {
     sheet.rows = makeRows(words)
     const links = await Promise.all(
       ann
-        .filter((a) => a.subtype === 'Link' && a.rect)
+        .filter((a) => a.subtype === 'Link' && a.rect && !a.url?.startsWith(markerURL))
         .slice(0, 1800)
         .map(async (a) => {
           const r = rect(v, a.rect)

@@ -26,6 +26,18 @@ These options are on by default after sign-in. In the document title menu, switc
 
 Clicking a reference or saved highlight again expands it at the top of the sidebar without duplicating it. Click an item's name to collapse or expand it, or **×** to remove it. Its page number opens the source in the main pane. Drag the divider to resize the sidebar.
 
+## Saved webpages and folder notes
+
+Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. PaperPane lays out a reading copy in memory so you can search, select text, keep excerpts in the sidebar and use Ask. It reads embedded images offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
+
+When a PaperLedge folder contains a Zotero import, PaperPane reads the annotations belonging to that exact PDF or snapshot. Click a coloured pin or open **Notes** to see the comment and author. General item notes stay in the notebook. A comment whose original position is unavailable has no page link. The imported notes are read-only. You can add your own comment on the same passage.
+
+The first time you annotate a document in a connected PaperLedge library, choose **Save beside each document** or **Keep on this Mac**. To change the choice for future notes, open **Notes** and use **Share new notes**. For documents outside a library, this setting applies to the individual file and starts off. Changing it leaves existing notes in their original location.
+
+Anyone with folder access can read shared notes. PaperPane writes one JSON file per document and Mac, such as `paper.pdf.paperpane-<id>.json`. Keep these files with the document when sharing a folder. The original PDF or webpage stays unchanged. PaperLedge displays these annotations in its **Notes** tab. Other readers can add their own notes without editing yours. Only the Mac that wrote a folder note can edit it in PaperPane.
+
+Folder notes are tied to the exact file contents. Keep the old copy when replacing a document with a new version. If PaperPane cannot update the folder, the edit stays on the Mac. Check the file and permissions before using **Retry** in Notes. Moving a shared note to Trash removes it from the current folder file. Other readers may already have copies.
+
 ## Taking notes
 
 In the guide, open **Figure 1**, select **80%** on the first page and press **⌘N**. The editor opens below the figure so you can keep it in sight as you write. Try typing “40 mistakes out of 200. #metrics” and adding a checklist. Choose **Preview** to tick off an item. PaperPane saves as you type. Press **⌘Enter** when you’re done.
@@ -38,13 +50,13 @@ In the guide, open **Figure 1**, select **80%** on the first page and press **�
 - Open **Notes** with **⇧⌘N**. Search **This paper** or **All papers** for a phrase, a quotation or a tag. **To do** shows notes with unfinished tasks. Click a note’s page link to return to its source.
 - Use **Trash** to restore a deleted note or remove it permanently. Clearing the recent list leaves notes in place.
 
-If you rebuild a paper, PaperPane tries to find the original passage even if the page number changes. Check the location after substantial edits. If the source is unavailable, you can still read the saved quotation and your comment.
+For private notes on a paper you rebuild, PaperPane tries to find the original passage even if the page number changes. Check the location after substantial edits. If the source is unavailable, you can still read the saved quotation and your comment.
 
 ### Saving a copy
 
 Use the download button at the top of Notes to export the current search results as Markdown. Under **This paper**, **Annotated PDF** saves a separate copy of the open PDF with the matching highlights and comments. The count excludes notes on other PDFs, including those open in the sidebar. The copy keeps the paper’s original colours. Open it in Preview to read the annotations. If a signed or protected PDF can’t be annotated, use Markdown instead.
 
-Notes are local to this Mac. Export a copy before clearing app data or moving to another computer. PaperPane keeps the contents of your notebook out of Ask. If you’re signed in, [automatic explanations](#chatgpt-settings) can still send the original text you select.
+Export your private notes before clearing app data or moving to another computer. You can also export annotations on a saved webpage as a PDF of the reading copy. General document notes without page locations are included in Markdown exports. PaperPane keeps the contents of your notebook out of Ask. If you’re signed in, [automatic explanations](#chatgpt-settings) can still send the original text you select.
 
 ## Dark mode
 

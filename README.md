@@ -22,6 +22,10 @@ To try your own paper, drop it on the window or press **⌘O**. Drag down either
 
 ![PaperPane showing a paper on the left and a question, a chart and a table from other pages on the right](docs/alongside.png)
 
+## Saved webpages and PaperLedge
+
+The local 0.7 build also opens saved HTML pages. Choose a snapshot in PaperLedge or drop the file into PaperPane. You can select text, follow links, ask questions and annotate the saved article. Reading it works offline. [How snapshots and folder notes work](docs/reading.md#saved-webpages-and-folder-notes).
+
 ## Taking notes
 
 Select a passage and press **⌘N** to write beside it, or **⇧⌘H** to highlight it. You can also take notes on a figure, an equation or a paper you’re reading in the sidebar. Open **Notes** with **⇧⌘N** to search across papers, jump back to a passage or export your notes as Markdown or an annotated PDF.
@@ -38,7 +42,7 @@ Press **⌘K** to ask a question. With the guide open, try _How many mistakes di
 
 ## What leaves your Mac
 
-You can read, annotate and export local PDFs offline. PaperPane saves your notes on this Mac and keeps them out of AI requests. Opening a citation or following one during an explanation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, Terra can search for a copy using the published title. You can also attach a PDF yourself.
+You can read, annotate and export local PDFs offline. PaperPane stores private notes on this Mac. If you choose to share new notes, it saves a separate file beside the document. Anyone with access to that folder can read it. PaperPane keeps the notebook out of its AI requests. Opening a citation or following one during an explanation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, Terra can search for a copy using the published title. You can also attach a PDF yourself.
 
 When you use AI, OpenAI receives your question or selection and relevant evidence, which may include text, figures and earlier answers. **Automatic explanations and web lookup are on by default after sign-in.** For a missing definition, a separate search can receive a short topic such as _linear learning rate warmup_. PaperPane visits the results to check their contents. You can disable automatic explanations before signing in. The document title menu also lets you turn off web lookup separately. See [data and account settings](docs/reading.md#model-use-and-limits) before working with sensitive papers.
 

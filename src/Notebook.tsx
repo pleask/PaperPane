@@ -36,13 +36,17 @@ import {
 import type { Paper } from './paper.ts'
 import { Icon } from './widgets.tsx'
 import { mod, native, save, stored } from './platform.ts'
-import { eraseNote, retryNotes, saveNote, useNotes } from './noteStore.ts'
+import { attribution, folderId, folderItems } from './folderNotes.ts'
+import { eraseNote, retryNotes, saveNote, useNotes, folderStatus, retryFolder } from './noteStore.ts'
 import { NoteField, NoteText } from './NoteText.tsx'
 import { annotatedCopy } from './annotate.ts'
 import { noteMarks } from './NoteLayer.tsx'
 import './notes.css'
 
-type Panel = { mode: 'list' } | { mode: 'edit'; initial: Note; fromList: boolean }
+type Panel =
+  | { mode: 'storage'; note: Note; highlight: boolean; fromList: boolean; source: Paper }
+  | { mode: 'list' }
+  | { mode: 'edit'; initial: Note; fromList: boolean }
 // The PDF watcher can replace the viewer while the author is typing.
 // Keep the open editor and caret in memory for that refresh only.
 export type NotebookSession = {
@@ -51,6 +55,7 @@ export type NotebookSession = {
   expanded?: boolean
   caret?: { id: string; start: number; end: number; top: number }
 }
+const keyFor = (source: Paper) => 'save-beside-' + source.folder?.scope
 const touch = (note: Note, patch: Partial<Note>) => ({ ...note, ...patch, updated: Date.now() })
 export function useNotebook(
   book: Paper,
@@ -115,10 +120,59 @@ export function useNotebook(
     }
     if (changed) save('noteVersions', revisions)
   }, [state.items, state.ready, book, version])
-  const visible = useMemo(
-    () => anchors(state.items, books, revisions),
-    [state.items, books, version, revisions],
-  )
+  const [edition, refresh] = useState(0)
+  useEffect(() => {
+    const loadFolder = native?.folderNotes
+    if (!loadFolder) return
+    let alive = true
+    let sequence = 0
+    const read = async () => {
+      const cycle = ++sequence
+      for (const paper of books.values()) {
+        if (!paper.folder || !paper.contentId || !alive) continue
+        try {
+          const group = await loadFolder(paper.id, paper.contentId)
+          if (!alive || cycle !== sequence || paper.stopped) return
+          if (
+            group.skipped !== paper.folder.skipped ||
+            JSON.stringify(group.notes) !== JSON.stringify(paper.folder.notes)
+          ) {
+            Object.assign(paper.folder, group)
+            refresh((e) => e + 1)
+          }
+        } catch {
+          /* Keep the last good copy when a synced folder is offline. */
+        }
+      }
+    }
+    const onFocus = () => void read()
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('folder-notes-saved', onFocus)
+    const interval = setInterval(() => {
+      if (!document.hidden) void read()
+    }, 12000)
+    return () => {
+      alive = false
+      clearInterval(interval)
+      window.removeEventListener('focus', onFocus)
+      window.removeEventListener('folder-notes-saved', onFocus)
+    }
+  }, [book, books])
+  const visible = useMemo(() => {
+    const items = new Map(
+      anchors(state.items, books, revisions)
+        .filter(
+          (n) => !n.origin || !books.has(n.source) || books.get(n.source)?.contentId === n.sourceContent,
+        )
+        .map((n) => [n.id, n]),
+    )
+    for (const paper of books.values())
+      for (const n of [...paper.imported, ...folderItems(paper)]) {
+        const local = items.get(n.id)
+        if (!local || (!local.folderPending && n.updated > local.updated)) items.set(n.id, n)
+      }
+    return [...items.values()]
+  }, [state.items, books, version, revisions, edition, book])
   const marks = useMemo(() => noteMarks(visible), [visible])
   function list() {
     show()
@@ -145,17 +199,51 @@ export function useNotebook(
       visible.find(
         (n) =>
           n.source === source.id &&
+          !n.origin?.readOnly &&
           !n.deleted &&
           n.quote === quote &&
           n.to.page === to.page &&
           Math.abs(n.to.y - to.y) < 0.003,
       )
-    if (highlight) {
-      if (!existing) saveNote(note)
-      tell(existing ? 'This passage is already highlighted.' : 'Highlight saved in Notes.')
-    } else {
-      edit(existing || note, panel?.mode === 'list')
+    if (existing) {
+      if (highlight) tell('This passage is already highlighted.')
+      else edit(existing, panel?.mode === 'list')
+      return
     }
+    const fromList = panel?.mode === 'list'
+    const pref = stored<boolean | null>(keyFor(source), null)
+    if (source.folder?.writable && source.folder.label && pref === null) {
+      show()
+      setPanel({ mode: 'storage', note, highlight, fromList, source })
+      return
+    }
+    create(note, highlight, fromList, source, !!pref)
+  }
+  function create(note: Note, highlight: boolean, fromList: boolean, source: Paper, share: boolean) {
+    const folder = source.folder
+    if (folder?.writable && share) {
+      note.origin = {
+        kind: 'folder',
+        author: folder.author,
+        readOnly: false,
+        owner: folder.owner,
+        uuid: note.id,
+      }
+      note.id = folderId(source.id, folder.owner, note.id)
+    }
+    if (highlight) {
+      saveNote(note)
+      tell(note.origin ? 'Highlight added to folder notes.' : 'Highlight saved in Notes.')
+      if (panel?.mode === 'storage') {
+        if (fromList) list()
+        else close()
+      }
+    } else edit(note, fromList)
+  }
+  function preference(source: Paper, share: boolean) {
+    save(keyFor(source), share)
+    refresh((x) => x + 1)
+    if (panel?.mode === 'storage') create(panel.note, panel.highlight, panel.fromList, source, share)
   }
   const editing =
     panel?.mode === 'edit'
@@ -165,7 +253,21 @@ export function useNotebook(
     if (panel?.mode === 'edit' && panel.fromList) list()
     else close()
   }
-  return { panel, state, visible, marks, editing, expanded, expand, begin, edit, list, close, finish }
+  return {
+    panel,
+    state,
+    visible,
+    marks,
+    editing,
+    preference,
+    expanded,
+    expand,
+    begin,
+    edit,
+    list,
+    close,
+    finish,
+  }
 }
 export type NotebookState = ReturnType<typeof useNotebook>
 
@@ -268,10 +370,24 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
   if (!panel) return null
 
   const close = <Icon label="Close notes" size={16} icon={X} onClick={nb.close} />
-  const problem = state.error && (
+  const pending = state.items.find(
+    (n) => n.source === (editing?.source || book.id) && folderStatus(n) === 'failed',
+  )
+  const problem = pending ? (
     <div className="note-error" role="alert">
-      {state.error} <button onClick={retryNotes}>Retry</button>
+      Couldn’t update the shared file. Your edit is pending on this Mac.{' '}
+      <button onClick={() => retryFolder(pending)}>Retry</button>
     </div>
+  ) : book.folder?.skipped ? (
+    <div className="note-error" role="alert">
+      Some folder notes belong to another revision or couldn’t be read.
+    </div>
+  ) : (
+    state.error && (
+      <div className="note-error" role="alert">
+        {state.error} <button onClick={retryNotes}>Retry</button>
+      </div>
+    )
   )
   function trash(n: Note) {
     update(n, { deleted: Date.now() })
@@ -283,7 +399,8 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
     nb.list()
   }
   function update(n: Note, patch: Partial<Note>) {
-    const source = state.items.find((s) => s.id === n.id) ?? n
+    if (n.origin?.readOnly) return
+    const source = n.origin ? n : (state.items.find((s) => s.id === n.id) ?? n)
     saveNote(
       touch(source, { source: n.source, context: n.context, file: n.file, title: n.title, ...patch }),
     )
@@ -298,13 +415,16 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
       tell('Couldn’t export the notes. Check the destination or copy them as Markdown.')
     }
   }
-  const inPaper = items.filter((n) => n.source === book.id)
+  const inPaper = items.filter((n) => n.source === book.id && !n.origin?.unplaced)
   async function exportPdf() {
     if (!native?.exportAnnotations || exporting || !inPaper.length) return
     setExporting(true)
     try {
       const bytes = await annotatedCopy(book, inPaper)
-      const ok = await native.exportAnnotations(book.name.replace(/\.pdf$/i, ''), bytes)
+      const ok = await native.exportAnnotations(
+        book.snapshot ? book.title : book.name.replace(/\.pdf$/i, ''),
+        bytes,
+      )
       if (ok)
         tell(
           'Saved a copy of the PDF with ' +
@@ -321,9 +441,72 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
       setExporting(false)
     }
   }
+  if (panel.mode === 'storage')
+    return (
+      <section className="notebook" aria-label="Save new notes">
+        <div className="note-head">
+          <h2>New notes</h2>
+          <span className="note-space" />
+          {close}
+        </div>
+        <div className="note-choice">
+          <h3>Where should notes in {panel.source.folder?.label} go?</h3>
+          <p>
+            Saving beside the document lets everyone with folder access read your new notes and
+            highlights in PaperPane and PaperLedge. Existing private notes stay on this Mac.
+          </p>
+          <button className="primary" onClick={() => nb.preference(panel.source, true)}>
+            Save beside each document
+          </button>
+          <button className="tlink" onClick={() => nb.preference(panel.source, false)}>
+            Keep on this Mac
+          </button>
+          <p>You can change this choice in Notes.</p>
+        </div>
+      </section>
+    )
   if (editing) {
     const note = editing
-    const exists = state.items.some((n) => n.id === note.id)
+    if (note.origin?.readOnly)
+      return (
+        <section
+          className={'note-editor' + (shared && !nb.expanded ? ' docked' : '')}
+          aria-label="Read note"
+        >
+          <div className="note-head">
+            <button className="note-back" onClick={nb.list}>
+              <ArrowLeft size={14} />
+              Notes
+            </button>
+            <span className="note-space" />
+            <Icon
+              label="Copy note with source"
+              icon={Copy}
+              size={14}
+              onClick={() => void copyNotes([note], tell)}
+            />
+            {shared && (
+              <Icon
+                label={nb.expanded ? 'Show references' : 'Expand note'}
+                size={15}
+                icon={nb.expanded ? Minimize2 : Expand}
+                onClick={() => nb.expand(!nb.expanded)}
+              />
+            )}
+            {close}
+          </div>
+          <div className="note-readonly">
+            <div className="note-credit">{attribution(note)}</div>
+            {!note.origin.unplaced && (
+              <SourceLink note={note} other={note.source !== book.id} go={() => reveal(note)} />
+            )}
+            {note.quote && <div className="note-quote">{note.quote}</div>}
+            <NoteText value={note.text || (note.quote ? '' : 'This marker has no comment.')} />
+            {!!note.origin.tags?.length && <p className="note-credit">{note.origin.tags.join(' · ')}</p>}
+          </div>
+        </section>
+      )
+    const exists = visible.some((n) => n.id === note.id)
     const change = (patch: Partial<Note>) => update(note, patch)
     function finish() {
       if (!exists && note.quote) saveNote(note)
@@ -393,15 +576,23 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
           <ColourPicker note={note} update={change} />
           <span className="note-space" />
           <span className="note-save">
-            {state.error
-              ? 'Save failed'
-              : state.saving
-                ? 'Saving…'
-                : exists
-                  ? 'Saved on this Mac'
-                  : note.quote
-                    ? 'Done saves the highlight'
-                    : 'Private to this Mac'}
+            {note.origin?.kind === 'folder' && !state.error
+              ? folderStatus(note) === 'failed'
+                ? 'On this Mac only'
+                : folderStatus(note) === 'saving'
+                  ? 'Saving…'
+                  : exists
+                    ? 'Saved beside file'
+                    : 'Shared with folder'
+              : state.error
+                ? 'Save failed'
+                : state.saving
+                  ? 'Saving…'
+                  : exists
+                    ? 'Saved on this Mac'
+                    : note.quote
+                      ? 'Done saves the highlight'
+                      : 'Private to this Mac'}
           </span>
         </div>
       </section>
@@ -469,6 +660,21 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
         {close}
       </div>
       {problem}
+      {book.folder?.writable && scope === 'paper' && !removed && (
+        <label
+          className="note-storage"
+          title="Anyone with folder access can read these notes. Existing notes keep their original location."
+        >
+          <input
+            type="checkbox"
+            checked={stored(keyFor(book), false)}
+            onChange={(e) => nb.preference(book, e.target.checked)}
+          />
+          <span>
+            Share new notes {book.folder.label ? 'in ' + book.folder.label : 'beside this file'}
+          </span>
+        </label>
+      )}
       <div className="notebook-tools">
         <label className="note-search">
           <Search size={14} />
@@ -530,13 +736,17 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
         {items.map((note) => (
           <article className="note-result" key={note.id} data-note-colour={note.colour}>
             <div className="note-row">
-              <SourceLink
-                note={note}
-                other={scope === 'all' || note.source !== book.id}
-                go={() => reveal(note)}
-              />
+              {note.origin?.unplaced ? (
+                <span className="note-credit">{note.to.label}</span>
+              ) : (
+                <SourceLink
+                  note={note}
+                  other={scope === 'all' || note.source !== book.id}
+                  go={() => reveal(note)}
+                />
+              )}
               <span className="note-space" />
-              {!removed ? (
+              {note.origin?.readOnly ? null : !removed ? (
                 <>
                   <PinButton note={note} update={(p) => update(note, p)} />
                   <Icon icon={Trash2} label="Move to trash" size={14} onClick={() => trash(note)} />
@@ -556,18 +766,22 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
                     icon={Trash2}
                     size={14}
                     label="Delete permanently"
+                    disabled={!!note.folderPending}
                     onClick={() => ask(note.id)}
                   />
                 </>
               )}
             </div>
             <div className="note-body">
+              {note.origin && <div className="note-credit">{attribution(note)}</div>}
               {note.quote && <div className="note-quote">{shorten(note.quote, 500)}</div>}
               {note.text && (
                 <NoteText
                   compact
                   value={note.text}
-                  change={removed ? undefined : (text) => update(note, { text })}
+                  change={
+                    removed || note.origin?.readOnly ? undefined : (text) => update(note, { text })
+                  }
                 />
               )}
               {!note.quote && !note.text && (
@@ -577,7 +791,7 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
             {!removed && (
               <button
                 className="note-open"
-                aria-label={'Edit note: ' + noteLabel(note)}
+                aria-label={(note.origin?.readOnly ? 'Read note: ' : 'Edit note: ') + noteLabel(note)}
                 onClick={() => nb.edit(note, true)}
               />
             )}
@@ -619,7 +833,11 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
           </button>
         ) : (
           <span>
-            {removed ? 'Deleted notes stay here until you remove them.' : 'Private to this Mac'}
+            {removed
+              ? 'Deleted notes stay here until you remove them.'
+              : book.folder?.writable && stored(keyFor(book), false)
+                ? 'Visible to folder readers'
+                : 'Private to this Mac'}
           </span>
         )}
         <span className="note-space" />

@@ -14,7 +14,7 @@ export const NoteContext = createContext<{ marks: Marks; edit: (note: Note) => v
 export function noteMarks(notes: Note[]) {
   const marks: Marks = new Map()
   for (const note of notes) {
-    if (note.deleted) continue
+    if (note.deleted || note.origin?.unplaced) continue
     const { to } = note
     const source = marks.get(note.source) ?? new Map<number, Mark[]>()
     marks.set(note.source, source)
@@ -59,6 +59,7 @@ export function NoteLayer({
   trimmed: boolean
 }) {
   const occupied: number[] = []
+  const pinned: { x: number; y: number }[] = []
   return (
     <>
       {points.map(({ note, rect, first, ink }, i) => {
@@ -71,19 +72,43 @@ export function NoteLayer({
         }
         const label = noteLabel(note)
         let top = Math.max(2, Math.min(rect.y * height - 2, height - 23))
-        if (first) {
+        const anchored =
+          note.origin?.kind === 'zotero' && !ink && !note.origin?.web && note.to.x !== undefined
+        if (first && anchored) {
+          const taken = () =>
+            pinned.some((p) => Math.abs(p.x - rect.x) < 0.038 && Math.abs(p.y - top) < 21)
+          while (taken() && top < height - 43) top += 21
+          while (taken() && top > 22) top -= 21
+          pinned.push({ x: rect.x, y: top })
+        }
+        if (first && !anchored) {
           while (occupied.some((y) => Math.abs(y - top) < 21) && top < height - 43) top += 21
           while (occupied.some((y) => Math.abs(y - top) < 21) && top > 22) top -= 21
           occupied.push(top)
         }
         return (
-          <span key={note.id + '-' + i} data-note-colour={note.colour}>
+          <span
+            key={note.id + '-' + i}
+            data-note-colour={note.colour}
+            style={
+              note.origin?.tint
+                ? ({ '--tint': note.origin.tint, '--stripe': note.origin.tint } as CSSProperties)
+                : undefined
+            }
+          >
             {ink && <span className="note-ink" style={position} />}
             {first && !clipped && (
               <button
                 type="button"
-                className={'note-pin' + (trimmed ? ' slim' : '')}
-                style={{ top, left: trimmed ? '6.6%' : '3.6%' }}
+                className={'note-pin' + (trimmed && !anchored ? ' slim' : '')}
+                style={{
+                  top,
+                  left: anchored
+                    ? 'clamp(0px, ' + rect.x * 100 + '%, calc(100% - 19px))'
+                    : trimmed
+                      ? '6.6%'
+                      : '3.6%',
+                }}
                 title={label}
                 aria-label={'Read note: ' + label}
                 onClick={(e) => {
