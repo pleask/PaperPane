@@ -68,12 +68,14 @@ export function usePageNotes(id: string, page: number, clip?: Rect) {
 
 export function NoteLayer({
   points,
+  linked,
   edit,
   height,
   clipped,
   trimmed,
 }: {
   points: Mark[]
+  linked?: string
   edit: (note: Note) => void
   height: number
   clipped: boolean
@@ -122,7 +124,11 @@ export function NoteLayer({
             {first && !clipped && (
               <button
                 type="button"
-                className={'note-pin' + (trimmed && !anchored ? ' slim' : '')}
+                className={
+                  'note-pin' +
+                  (trimmed && !anchored ? ' slim' : '') +
+                  (linked === note.id ? ' linked-note' : '')
+                }
                 style={{
                   top,
                   left: anchored

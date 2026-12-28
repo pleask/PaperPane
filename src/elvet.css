@@ -1,0 +1,56 @@
+/* Elvet interface colours. Keep src/elvet.css identical in PaperPane and
+   PaperLedge so either app can be built and distributed on its own.
+   Document artwork, annotation swatches and status colours are separate. */
+:root {
+  color-scheme: light;
+  --elvet-content: #ffffff;
+  --elvet-panel: #faf9fb;
+  --elvet-raised: #ffffff;
+  --elvet-writing: #ffffff;
+  --elvet-workspace: #edeaf0;
+  --elvet-text: #342a36;
+  --elvet-muted: #665b6c;
+  --elvet-line: #e1dce6;
+  --elvet-input-line: #c4b6cc;
+  --elvet-accent: #624571;
+  --elvet-on-accent: #ffffff;
+  --elvet-accent-hover: #50375d;
+  --elvet-focus: #856392;
+  --elvet-subtle: #f3f1f5;
+  --elvet-selected: #f1eaf5;
+  --elvet-tint: #e9def1;
+  --elvet-action-bar: #624571;
+  --elvet-mark: #504257;
+  --elvet-scroll: #897b8b;
+  --elvet-warning: #a03f32;
+  --elvet-shadow: 0 9px 35px #342a361c, 0 1px 4px #342a3617;
+  --elvet-field-shadow: 0 3px 14px #3615450c, 0 1px 3px #36154509;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --elvet-content: #241f29;
+    --elvet-panel: #29232f;
+    --elvet-raised: #302a36;
+    --elvet-writing: #211c27;
+    --elvet-workspace: #17141b;
+    --elvet-text: #f0e9ee;
+    --elvet-muted: #c2b6c8;
+    --elvet-line: #493f51;
+    --elvet-input-line: #675570;
+    --elvet-accent: #d9bde8;
+    --elvet-on-accent: #29232f;
+    --elvet-accent-hover: #ecd7f7;
+    --elvet-focus: #cc9fe0;
+    --elvet-subtle: #39313f;
+    --elvet-selected: #41334d;
+    --elvet-tint: #4d3b55;
+    --elvet-action-bar: #634c71;
+    --elvet-mark: #65516e;
+    --elvet-scroll: #89768e;
+    --elvet-warning: #ffb399;
+    --elvet-shadow: 0 10px 36px #0b090d66, 0 1px 4px #0b090d59;
+    --elvet-field-shadow: 0 3px 14px #0b090d20, 0 1px 3px #0b090d15;
+  }
+}

@@ -1,4 +1,5 @@
 import { useNoteHints } from './NotePreview.tsx'
+import type { LinkedPlace } from './noteJump.ts'
 import {
   memo,
   useEffect,
@@ -78,7 +79,7 @@ export const Page = memo(function Page({
   visible: boolean
   version: number
   events: { current: Events }
-  highlight?: Place
+  highlight?: LinkedPlace
   saved?: Jump[]
   active?: string
   clip?: Rect
@@ -312,6 +313,7 @@ export const Page = memo(function Page({
           {!!notes.points?.length && (
             <NoteLayer
               points={notes.points}
+              linked={highlight?.noteId}
               edit={notes.edit}
               height={height}
               clipped={!!clip}
@@ -339,7 +341,7 @@ export type ViewerProps = Events & {
   initial: Pos
   onPos: (p: Anchor) => void
   ref?: Ref<ViewHandle>
-  highlight?: Place
+  highlight?: LinkedPlace
   highlights?: Map<number, Jump[]>
   selection?: Selected
   side?: boolean
@@ -419,7 +421,11 @@ export function Viewer(props: ViewerProps) {
   }
   function jump(pos: Pos, previousHeight?: number) {
     const s = scroll.current
-    if (!s || !size.w) return
+    if (!s || !size.w) {
+      // A note can arrive during first layout, before the observer measures us.
+      at.current = { ...pos, span: at.current.span }
+      return
+    }
     const index = clamp(pos.page, 0, pages.length - 1),
       p = pages[index]
     // Negative offsets measure the gap above the page. Keep that gap in

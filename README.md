@@ -24,7 +24,7 @@ To try your own paper, drop it on the window or press **⌘O**. Select text or d
 
 ## Saved webpages and PaperLedge
 
-The local 0.7 build also opens saved HTML pages. Choose a snapshot in PaperLedge or drop the file into PaperPane. You can select text, follow links, ask questions and annotate the saved article. Reading it works offline. [How snapshots and folder notes work](docs/reading.md#saved-webpages-and-folder-notes).
+PaperPane opens saved HTML pages. With PaperLedge 0.5.3 and PaperPane 0.7.3 or later, you can also click a page number or **Snapshot** beside a note in PaperLedge to open its original passage. Choose a snapshot in PaperLedge or drop the file into PaperPane. You can select text, follow links, ask questions and annotate the saved article. Reading it works offline. [How snapshots and folder notes work](docs/reading.md#saved-webpages-and-folder-notes).
 
 ## Taking notes
 

@@ -82,7 +82,7 @@
   margin-bottom: 7px;
 }
 .answer-gaps {
-  color: #874424;
+  color: var(--elvet-warning);
 }
 .answer-gaps > div {
   padding-top: 7px;
@@ -215,7 +215,7 @@
   background: transparent;
 }
 .answer-view[data-turn='question']:not(.folded) .stack-toggle:hover .stack-caption {
-  background: #dbcedd;
+  background: var(--elvet-tint);
 }
 .answer-view[data-turn='question']:not(.folded) .stack-caption strong {
   font-weight: 540;

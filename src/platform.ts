@@ -1,6 +1,7 @@
 import type { PlanInput, Plan, AnswerInput, Answer, AuthorLookup, WebSource } from './researchTypes.ts'
 import type { FolderNotes } from './folderNotes.ts'
 import type { Source } from './paper.ts'
+import type { OpenRequest } from './noteJump.ts'
 export type LookupUpdate = { message: string; received?: number; total?: number }
 export type IndexLimit = { service: 'OpenAlex' | 'arXiv'; retryAt: number }
 export type Recent = { id: string; name: string }
@@ -17,7 +18,7 @@ interface Bridge {
     logout: () => Promise<AccountState>
   }
   mac: boolean
-  initial: () => Promise<string | null>
+  initial: () => Promise<OpenRequest | null>
   exportNotes?: (title: string, markdown: string) => Promise<boolean>
   exportAnnotations?: (title: string, data: Uint8Array) => Promise<boolean>
   open: () => Promise<Source | null>
@@ -37,7 +38,7 @@ interface Bridge {
   recent: () => Promise<Recent[]>
   read: (id: string) => Promise<Source>
   dropped: (f: File) => Promise<Source>
-  onOpen: (f: (id: string) => void) => () => void
+  onOpen: (f: (request: OpenRequest) => void) => () => void
   changed: (f: (id: string) => void) => () => void
   watch: (id: string, stamp: number) => Promise<void>
   command: (f: (command: string) => void) => () => void

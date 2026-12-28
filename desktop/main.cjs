@@ -6,6 +6,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { createHash, randomBytes } = require('node:crypto')
 const companion = require('./companion.cjs')
+const { takeLocation } = require('./note-location.cjs')
 const { printSnapshot } = require('./snapshot.cjs')
 const { planResearch, answerResearch } = require('./research.cjs')
 const researchers = new Map()
@@ -166,6 +167,14 @@ function stopWatching() {
   if (watch) fs.unwatchFile(watch)
   watch = null
 }
+function documentRequest(file) {
+  const id = remember(file).id
+  const home = smoke
+    ? !app.isPackaged && process.env.PAPERLEDGE_TEST_HOME
+    : path.join(app.getPath('appData'), 'PaperLedge')
+  const target = takeLocation(home, file)
+  return target ? { id, target } : id
+}
 function openFile(f) {
   if (!started) {
     pending = f
@@ -173,7 +182,7 @@ function openFile(f) {
   }
   if (!window) create()
   if (!smoke) window.show()
-  send('open-document', remember(f).id)
+  send('open-document', documentRequest(f))
 }
 app.on('open-file', (e, file) => {
   e.preventDefault()
@@ -206,7 +215,7 @@ handle('initial', () => {
   if (!pending) return null
   const f = pending
   pending = null
-  return remember(f).id
+  return documentRequest(f)
 })
 handle('open', async () => {
   const r = await dialog.showOpenDialog(window, {
@@ -506,7 +515,7 @@ function create() {
     minHeight: 570,
     title: 'PaperPane',
     show: false,
-    backgroundColor: require('electron').nativeTheme.shouldUseDarkColors ? '#29232f' : '#f2f0e9',
+    backgroundColor: require('electron').nativeTheme.shouldUseDarkColors ? '#29232f' : '#faf9fb',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 19, y: 22 },
     webPreferences: {

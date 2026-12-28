@@ -8,6 +8,7 @@ export const desktopFiles = [
   'snapshot.cjs',
   'find-paper.cjs',
   'main.cjs',
+  'note-location.cjs',
   'preload.cjs',
   'publications.mjs',
   'rank.cjs',

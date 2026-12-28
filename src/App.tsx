@@ -1,6 +1,7 @@
 import { toggleOriginal, useDarkPaper, useSystemDark } from './appearance.ts'
 import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
 import { NoteProvider } from './NoteLayer.tsx'
+import { resolveNoteJump, type LinkedPlace, type NoteTarget, type OpenRequest } from './noteJump.ts'
 import { pageNote, location, type Note } from './notes.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
@@ -37,7 +38,6 @@ import {
   resume,
   type Bookmark,
   type Jump,
-  type Place,
   type Pos,
 } from './core.ts'
 import { load, save, stored, fromFile, native, mod, explain, type Recent } from './platform.ts'
@@ -93,6 +93,7 @@ function adjustCard(c: Card, p: Paper) {
 }
 export default function App() {
   const [book, setBook] = useState<Paper>(),
+    [linked, setLinked] = useState<NoteTarget>(),
     [version, tick] = useState(0),
     [generation, inc] = useState(0)
   const [message, tell] = useState(''),
@@ -118,7 +119,13 @@ export default function App() {
   const err = (e: unknown) => tell(explain(e))
   async function register(src: Source, replace = false) {
     const old = books.current.get(src.id)
-    if (old && !replace && (!src.stamp || src.stamp === old.stamp)) return old
+    if (
+      old &&
+      !replace &&
+      (!src.stamp || src.stamp === old.stamp) &&
+      (!src.contentId || src.contentId === old.contentId)
+    )
+      return old
     const previous = opening.current.get(src.id)
     if (previous && !replace) return previous
     const pending = registerNew(src, old)
@@ -153,7 +160,12 @@ export default function App() {
     }
     return p
   }
-  async function start(source: Promise<Source | Paper | null>, mode: OpenAs = 'main', reload = false) {
+  async function start(
+    source: Promise<Source | Paper | null>,
+    mode: OpenAs = 'main',
+    reload = false,
+    target?: NoteTarget,
+  ) {
     const token = ++serial.current
     try {
       const file = await source
@@ -164,8 +176,23 @@ export default function App() {
         inputHandler.current(mode, owner.current)
         return
       }
-      const p = file instanceof Paper ? file : await register(file, reload || same)
+      const p = file instanceof Paper ? file : await register(file, reload || (same && !target))
       if (token !== serial.current) return
+      if (target) {
+        // Zotero rectangles need PDF.js's page transforms. Folder notes are
+        // already normalised and may have been added since the PDF was opened.
+        if (target.annotation?.kind === 'zotero') await loading.current.get(p)
+        if (token !== serial.current) return
+        if (p.folder !== file.folder) {
+          p.folder = file.folder
+          tick((i) => i + 1)
+        }
+        if (owner.current === p) {
+          // Keep the editor, in-progress assistant turns and return history.
+          setLinked({ ...target })
+          return
+        }
+      }
       if (mode === 'main' || !owner.current) {
         activeSave.current()
         const state = getSession(p)
@@ -191,10 +218,12 @@ export default function App() {
         if (token !== serial.current) return
         activeSave.current()
         owner.current = p
+        setLinked(target)
         setBook(p)
         inc((i) => i + 1)
         save('last', p.id)
         await native?.watch(p.id, p.stamp)
+        if (token !== serial.current) return
         if (reload) tell('Document refreshed · reading position restored')
         if (p.notice) tell(p.notice)
         const keep = new Set([p.id, ...restore])
@@ -209,6 +238,7 @@ export default function App() {
       }
       fresh()
     } catch (e) {
+      if (token !== serial.current) return
       if (!owner.current && !ignore.current) {
         ignore.current = true
         void start(load('guide'))
@@ -228,7 +258,12 @@ export default function App() {
   }
   useEffect(() => {
     let timer = 0
-    const off = native?.onOpen((id) => open('main', id))
+    const receive = (request: OpenRequest) => {
+      clearTimeout(timer)
+      if (typeof request === 'string') open('main', request)
+      else void start(load(request.id), 'main', false, request.target)
+    }
+    const off = native?.onOpen(receive)
     const change = native?.changed((id) => {
       clearTimeout(timer)
       timer = window.setTimeout(() => {
@@ -236,10 +271,12 @@ export default function App() {
       }, 480)
     })
     const init = async () => {
-      const id = (await native?.initial()) || (native ? stored('last', 'guide') : 'guide')
-      open('main', id)
+      const request = (await native?.initial()) || (native ? stored<string>('last', 'guide') : 'guide')
+      if (!serial.current) receive(request)
     }
-    void init().catch(() => open('main', 'guide'))
+    void init().catch(() => {
+      if (!serial.current) open('main', 'guide')
+    })
     const drop = (e: DragEvent) => {
       e.preventDefault()
       drag(false)
@@ -291,6 +328,7 @@ export default function App() {
       {book ? (
         <Desk
           key={generation}
+          linked={linked}
           notebookSession={notebookSession}
           {...{ book, version, open, tell, recents, fresh, activeSave, inputHandler }}
           books={books.current}
@@ -334,6 +372,7 @@ function Logo() {
 }
 type DeskProps = {
   book: Paper
+  linked?: NoteTarget
   version: number
   open: (mode?: OpenAs, id?: string) => void
   tell: (s: string) => void
@@ -348,6 +387,7 @@ type DeskProps = {
 }
 function Desk({
   book,
+  linked,
   version,
   open,
   tell,
@@ -366,7 +406,7 @@ function Desk({
   const restore = (c?: Card) => (c && books.has(c.id) ? adjustCard(c, books.get(c.id)!) : undefined)
   const [pos, move] = useState<Anchor>({ ...setup.position, span: 1 }),
     [zoom, setZoom] = useState(setup.zoom),
-    [marker, mark] = useState<Place>()
+    [marker, mark] = useState<LinkedPlace>()
   const [ratio, resize] = useState(stored('ratio', 0.355)),
     [show, toggle] = useState(setup.show)
   const initial = useMemo(() => setup.items.map(restore).filter((c): c is Card => !!c), [setup])
@@ -521,7 +561,9 @@ function Desk({
     window.getSelection()?.removeAllRanges()
     stack.add(p, t, q)
   }
-  function mainJump(to: Place, savePoint = true) {
+  const jumpNumber = useRef(0)
+  function mainJump(to: LinkedPlace, savePoint = true) {
+    const turn = ++jumpNumber.current
     select(undefined)
     hover()
     if (savePoint) setTrail((prev) => [...prev.slice(-19), latest.current])
@@ -529,9 +571,27 @@ function Desk({
     void book
       .frame(to)
       .catch(() => to.y)
-      .then((y) => view.current?.jump({ page: to.page, y }))
+      .then((y) => {
+        if (turn !== jumpNumber.current) return
+        view.current?.jump(
+          to.noteId
+            ? { page: to.page, y: Math.max(0, y - 0.06), x: Math.max(0, (to.x ?? 0) - 0.08) }
+            : { page: to.page, y },
+        )
+      })
   }
+  useEffect(() => {
+    if (!linked) return
+    const { to, notice } = resolveNoteJump(book, linked)
+    if (to) {
+      draw(undefined)
+      documentMenu(false)
+      mainJump(to)
+    }
+    if (notice) tell(notice)
+  }, [book, linked])
   function jumpBack() {
+    jumpNumber.current++
     const to = trail.at(-1)
     if (to) {
       setTrail(trail.slice(0, -1))
@@ -568,6 +628,7 @@ function Desk({
         setTrail((prev) => [...prev.slice(-19), latest.current])
         mark(undefined)
         const at = current(c).at
+        jumpNumber.current++
         view.current?.jump({ page: at.page, y: at.y })
       }
     } else {

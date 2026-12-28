@@ -1,7 +1,6 @@
 /* The notebook shares the reading rail. A docked editor leaves the
    references visible and keeps their independent scroll positions. */
 :root {
-  --writing-surface: #fffefa;
   --note-ink: #4b3751;
 }
 [data-note-colour='Honey'] {
@@ -35,6 +34,12 @@
   color: var(--note-ink);
   background: var(--tint);
   box-shadow: 0 1px 2px #271e3420;
+}
+.note-pin.linked-note {
+  outline: 2px solid var(--plum);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--paper);
+  z-index: 4;
 }
 .note-pin:not(:disabled):hover {
   background: var(--tint);
@@ -127,13 +132,13 @@
 .note-editor .note-done,
 .note-empty .primary {
   background: var(--plum);
-  color: var(--paper);
+  color: var(--elvet-on-accent);
   padding: 7px 12px;
 }
 .note-done:not(:disabled):hover,
 .note-empty .primary:not(:disabled):hover {
   background: var(--hover);
-  color: var(--paper);
+  color: var(--elvet-on-accent);
 }
 .note-scope,
 .note-sort label {
@@ -497,7 +502,7 @@
   font-size: 12px;
 }
 .note-confirm button:last-child {
-  color: #a23b32;
+  color: var(--elvet-warning);
 }
 @container (max-width:390px) {
   .note-filters button {

@@ -14,7 +14,7 @@
 .selection-popover.with-panel {
   width: min(365px, 100vw - 18px);
   color: var(--ink);
-  background: var(--paper);
+  background: var(--elvet-raised);
   outline: 1px solid #342a3622;
 }
 .selection-popover[data-side='above'] {
@@ -25,7 +25,7 @@
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  background: var(--plum);
+  background: var(--elvet-action-bar);
   padding: 4px;
   gap: 1px;
 }

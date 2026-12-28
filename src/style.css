@@ -17,22 +17,22 @@
     sans-serif;
   color: var(--ink);
   font-size: 13px;
-  /* Elvet Research, smoky plum on warm paper. */
-  --ink: #342a36;
-  --dim: #645867;
-  --plum: #504257;
-  --paper: #f2f0e9;
-  --rule: #c4bbc1;
-  --wash: #eae5e7;
-  --hover: #785268;
-  --focus: #986239;
-  --scroll: #897b8b;
-  --light: #dcd6d4;
-  --bg: #e5e1e2;
-  --pale: #e5dce5;
+  --ink: var(--elvet-text);
+  --dim: var(--elvet-muted);
+  --plum: var(--elvet-accent);
+  --paper: var(--elvet-panel);
+  --rule: var(--elvet-line);
+  --wash: var(--elvet-subtle);
+  --hover: var(--elvet-accent-hover);
+  --focus: var(--elvet-focus);
+  --scroll: var(--elvet-scroll);
+  --light: var(--elvet-line);
+  --bg: var(--elvet-workspace);
+  --pale: var(--elvet-selected);
+  --writing-surface: var(--elvet-writing);
   --serif: Newsreader, Georgia, serif;
   --edge: 1px solid var(--rule);
-  --shade: 0 9px 35px #342a361c, 0 1px 4px #342a3617;
+  --shade: var(--elvet-shadow);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -76,20 +76,20 @@ input:focus-visible,
   outline-offset: 1px;
 }
 button:not(:disabled):hover {
-  background: var(--button-hover, #342a360d);
+  background: var(--wash);
   color: var(--ink);
 }
 button:not(:disabled):active {
-  background: var(--button-active, #342a361b);
+  background: var(--elvet-tint);
 }
 svg {
   flex: none;
   stroke-width: 1.75;
 }
 input {
-  border: 1px solid var(--light);
+  border: 1px solid var(--elvet-input-line);
   border-radius: 5px;
-  background: #fff;
+  background: var(--writing-surface);
   min-width: 0;
 }
 h2 {
@@ -147,10 +147,10 @@ hr {
   pointer-events: none;
   padding: 12px;
   gap: 10px;
-  background: #f2f0e999;
+  background: color-mix(in srgb, var(--paper) 65%, transparent);
 }
 .drop span {
-  background: #eae5e7f5;
+  background: var(--pale);
   color: var(--plum);
   font: 500 26px var(--serif);
   height: 100%;
@@ -170,7 +170,7 @@ hr {
 .selection {
   border-radius: 9px;
   position: fixed;
-  background: var(--plum);
+  background: var(--elvet-action-bar);
   color: white;
   z-index: 15;
   padding: 11px 16px;
@@ -212,7 +212,7 @@ hr {
 }
 .return:not(:disabled):hover,
 .primary:not(:disabled):hover {
-  color: white;
+  color: var(--elvet-on-accent);
   background: var(--hover);
 }
 .selection {
@@ -308,7 +308,6 @@ hr {
   text-align: center;
   width: 36px;
   height: 25px;
-  border-color: var(--rule);
 }
 .pages span {
   padding: 0 3px;
@@ -748,7 +747,7 @@ hr {
 .pop,
 .drawer,
 dialog {
-  background: var(--paper);
+  background: var(--elvet-raised);
   border: 1px solid var(--rule);
   box-shadow: var(--shade);
   border-radius: 12px;
@@ -863,12 +862,12 @@ kbd {
   align-items: center;
   margin: 4px 15px 6px;
   border-radius: 7px;
-  border: var(--edge);
+  border: 1px solid var(--elvet-input-line);
   padding: 8px 11px;
-  background: #fff;
+  background: var(--writing-surface);
 }
 .searchbox:focus-within {
-  border-color: var(--plum);
+  border-color: var(--focus);
 }
 .searchbox input {
   border: none;
@@ -993,10 +992,10 @@ footer button {
 }
 .primary {
   background: var(--plum);
-  color: white;
+  color: var(--elvet-on-accent);
 }
 p.error {
-  color: #9e4428;
+  color: var(--elvet-warning);
 }
 @media (max-width: 1080px) {
   .sep {
@@ -1052,7 +1051,7 @@ textarea {
   resize: vertical;
   min-height: 90px;
   width: 100%;
-  background: #fff;
+  background: var(--writing-surface);
   color: var(--ink);
   font: 430 16px/1.44 var(--serif);
   padding: 11px;
@@ -1225,14 +1224,14 @@ textarea:focus {
 }
 .ask-compose {
   padding: 8px 9px 8px 12px;
-  background: #fff;
-  border: 1px solid var(--rule);
+  background: var(--writing-surface);
+  border: 1px solid var(--elvet-input-line);
   border-radius: 13px;
-  box-shadow: 0 1px 3px #342a360a;
+  box-shadow: var(--elvet-field-shadow);
 }
 .ask-compose:focus-within {
-  border-color: var(--plum);
-  box-shadow: 0 0 0 2px #50425719;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px var(--elvet-tint);
 }
 .ask-input,
 .ask-actions,
@@ -1276,12 +1275,12 @@ textarea:focus {
   border-radius: 50%;
   width: 30px;
   height: 30px;
-  color: white;
+  color: var(--elvet-on-accent);
   background: var(--plum);
 }
 .ask-send:hover:not(:disabled) {
   background: var(--hover);
-  color: white;
+  color: var(--elvet-on-accent);
 }
 .ask-send:disabled {
   opacity: 1;
@@ -1356,9 +1355,9 @@ textarea:focus {
   display: flex;
   padding: 12px 14px;
   gap: 12px;
-  background: #fff;
+  background: var(--writing-surface);
   color: var(--plum);
-  border: var(--edge);
+  border: 1px solid var(--elvet-input-line);
   box-shadow: 0 1px 3px #342a360a;
   border-radius: 13px;
   text-align: left;
