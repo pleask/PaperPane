@@ -1,6 +1,6 @@
 import { toggleOriginal, useDarkPaper, useSystemDark } from './appearance.ts'
 import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
-import { NoteContext } from './NoteLayer.tsx'
+import { NoteProvider } from './NoteLayer.tsx'
 import { pageNote, location, type Note } from './notes.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
@@ -930,7 +930,7 @@ function Desk({
           onClick={() => command('rail')}
         />
       </header>
-      <NoteContext.Provider value={{ marks: nb.marks, edit: nb.edit }}>
+      <NoteProvider marks={nb.marks} edit={nb.edit}>
         <div className="workarea">
           <section className="document">
             <Viewer
@@ -1077,7 +1077,7 @@ function Desk({
             )}
           </aside>
         </div>
-      </NoteContext.Provider>
+      </NoteProvider>
       {!native && (
         <input
           type="file"

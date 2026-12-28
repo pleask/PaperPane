@@ -30,7 +30,7 @@ Clicking a reference or saved highlight again expands it at the top of the sideb
 
 Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. PaperPane lays out a reading copy in memory so you can search, select text, keep excerpts in the sidebar and use Ask. It reads embedded images offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
 
-When a PaperLedge folder contains a Zotero import, PaperPane reads the annotations belonging to that exact PDF or snapshot. Click a coloured pin or open **Notes** to see the comment and author. General item notes stay in the notebook. A comment whose original position is unavailable has no page link. The imported notes are read-only. You can add your own comment on the same passage.
+When a PaperLedge folder contains a Zotero import, PaperPane reads the annotations belonging to that exact PDF or snapshot. Hover over a coloured pin, a highlight or a notebook entry to preview the comment and author. Press Escape to dismiss the preview. Click the pin or open **Notes** to read the full note. General item notes stay in the notebook. A comment whose original position is unavailable has no page link. The imported notes are read-only. You can add your own comment on the same passage.
 
 The first time you annotate a document in a connected PaperLedge library, choose **Save beside each document** or **Keep on this Mac**. To change the choice for future notes, open **Notes** and use **Share new notes**. For documents outside a library, this setting applies to the individual file and starts off. Changing it leaves existing notes in their original location.
 

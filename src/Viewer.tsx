@@ -1,3 +1,4 @@
+import { useNoteHints } from './NotePreview.tsx'
 import {
   memo,
   useEffect,
@@ -76,6 +77,7 @@ export const Page = memo(function Page({
     [error, setError] = useState(false)
   const sheet = book.sheets[n]
   const dark = useDarkPaper()
+  const hints = useNoteHints()
   const notes = usePageNotes(book.id, n, clip)
   const [done, setDone] = useState(false)
   const statusPosition = clip
@@ -216,11 +218,21 @@ export const Page = memo(function Page({
       style={{ width, height }}
       onMouseMove={(e) => {
         if (!e.buttons && (objects.length || saved?.length || notes.points?.length || over)) {
+          if ((e.target as HTMLElement).closest('.note-pin')) {
+            if (over) setOver(undefined)
+            return
+          }
           const hit = underMouse(e)
-          if (hit !== over) setOver(hit)
+          if (hit !== over) {
+            const mark = hit && notes.points?.find((p) => p === hit)
+            if (mark) hints.show(mark.note, e.currentTarget, mark.rect)
+            else if (over && 'note' in over) hints.hide()
+            setOver(hit)
+          }
         }
       }}
       onMouseLeave={() => {
+        if (over && 'note' in over) hints.hide()
         if (over) setOver(undefined)
       }}
       onClick={(e) => {

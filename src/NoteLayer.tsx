@@ -1,4 +1,5 @@
-import { createContext, useContext, type CSSProperties } from 'react'
+import { NotePreviews, useNoteHints } from './NotePreview.tsx'
+import { createContext, useContext, type CSSProperties, type ReactNode } from 'react'
 import { MessageSquareText } from 'lucide-react'
 import type { Jump, Rect } from './core.ts'
 import type { Note } from './notes.ts'
@@ -7,10 +8,26 @@ import { noteLabel } from './notes.ts'
 type Mark = Jump & { note: Note; first: boolean; ink: boolean }
 type Marks = Map<string, Map<number, Mark[]>>
 
-export const NoteContext = createContext<{ marks: Marks; edit: (note: Note) => void }>({
+const NoteContext = createContext<{ marks: Marks; edit: (note: Note) => void }>({
   marks: new Map(),
   edit: () => {},
 })
+export function NoteProvider({
+  marks,
+  edit,
+  children,
+}: {
+  marks: Marks
+  edit: (note: Note) => void
+  children: ReactNode
+}) {
+  return (
+    <NoteContext.Provider value={{ marks, edit }}>
+      <NotePreviews>{children}</NotePreviews>
+    </NoteContext.Provider>
+  )
+}
+
 export function noteMarks(notes: Note[]) {
   const marks: Marks = new Map()
   for (const note of notes) {
@@ -58,6 +75,7 @@ export function NoteLayer({
   clipped: boolean
   trimmed: boolean
 }) {
+  const hints = useNoteHints()
   const occupied: number[] = []
   const pinned: { x: number; y: number }[] = []
   return (
@@ -109,7 +127,7 @@ export function NoteLayer({
                       ? '6.6%'
                       : '3.6%',
                 }}
-                title={label}
+                {...hints.onNote(note)}
                 aria-label={'Read note: ' + label}
                 onClick={(e) => {
                   e.stopPropagation()

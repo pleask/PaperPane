@@ -1,3 +1,4 @@
+import { useNoteHints } from './NotePreview.tsx'
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
@@ -333,6 +334,7 @@ type PanelProps = {
   shared: boolean
 }
 export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: PanelProps) {
+  const hints = useNoteHints()
   const [query, search] = useState('')
   const [filter, filterBy] = useState<NoteFilter>('All')
   const [scope, scopeBy] = useState<NoteScope>('paper')
@@ -791,6 +793,7 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
             {!removed && (
               <button
                 className="note-open"
+                {...hints.onNote(note)}
                 aria-label={(note.origin?.readOnly ? 'Read note: ' : 'Edit note: ') + noteLabel(note)}
                 onClick={() => nb.edit(note, true)}
               />

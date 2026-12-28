@@ -1,7 +1,7 @@
 {
   "name": "paperpane",
   "productName": "PaperPane",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "A Mac PDF reader that opens figures, sections and cited papers alongside the page you are reading.",
   "type": "module",
