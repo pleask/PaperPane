@@ -101,6 +101,7 @@ try {
     const listeners = new Set()
     window.fixture = { calls, queue, listeners }
     window.paperPane = {
+      model: { get: async () => 'gpt-6.1-terra', set: async (id) => id },
       initial: async () => 'guide',
       recent: async () => [],
       watch: async () => {},
@@ -114,11 +115,21 @@ try {
         listeners.add(fn)
         return () => listeners.delete(fn)
       },
-      answerResearch: ({ selected, explain, evidence, sources, visuals }, token) => {
+      answerResearch: ({ selected, explain, evidence, sources, visuals }, token, model) => {
         calls.push(['answer', selected, token])
         const { promise, resolve, reject } = Promise.withResolvers()
         const images = visuals.map((v) => evidence.find((e) => e.id === v.id)?.label)
-        queue.push({ token, selected, explain, first: evidence[0], sources, images, resolve, reject })
+        queue.push({
+          token,
+          model,
+          selected,
+          explain,
+          first: evidence[0],
+          sources,
+          images,
+          resolve,
+          reject,
+        })
         return promise
       },
       // Simulate a transport that can still supply a late reply after abort.
@@ -320,6 +331,23 @@ try {
   const term = await pending('accuracy', 4)
   assert.deepEqual(term.images, [])
   await finish('The fraction answered correctly.')
+  await action('Close explanation').click()
+  // The same selection should be explained afresh on another model. Switching
+  // back should restore the first model’s own explanation without a new call.
+  const models = composer.getByRole('combobox', { name: 'AI model' })
+  assert.equal(term.model, 'gpt-6.1-terra')
+  await models.selectOption('gpt-6.3-astra')
+  await mark('accuracy', 4)
+  await action('Explain').click()
+  assert.equal((await pending('accuracy', 4)).model, 'gpt-6.3-astra')
+  await finish('The proportion of correct answers.')
+  await action('Close explanation').click()
+  await models.selectOption('gpt-6.1-terra')
+  const before = await calls()
+  await mark('accuracy', 4)
+  await action('Explain').click()
+  await popup.getByText('The fraction answered correctly.', { exact: true }).waitFor()
+  assert.deepEqual(await calls(), before)
   await action('Close explanation').click()
   await mark('Table 1', 4)
   await action('Explain').click()

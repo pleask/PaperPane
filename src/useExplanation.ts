@@ -5,6 +5,7 @@ import type { Selected } from './Viewer.tsx'
 import type { Research } from './researchTypes.ts'
 import { explain, native } from './platform.ts'
 import { investigate } from './research.ts'
+import { currentModel } from './model.ts'
 
 type Library = Pick<CitationOptions, 'books' | 'obtain' | 'indexed'>
 // A text highlight starts a transient reading task. Only pinning copies its
@@ -27,7 +28,9 @@ export function useExplanation(
   useEffect(() => {
     if (!native || !selection || (!auto && manual?.at !== selection)) return
     const { book, quote, at } = selection
+    const modelId = currentModel()
     const key = JSON.stringify([
+      modelId,
       book.id,
       book.stamp,
       at.page,
@@ -74,9 +77,12 @@ export function useExplanation(
     const timer = window.setTimeout(
       () => {
         report(base)
-        void investigate(book, base, { ...engine.current, signal: controller.signal, report }).catch(
-          (error) => report({ ...base, status: 'failed', progress: explain(error) }),
-        )
+        void investigate(book, base, {
+          ...engine.current,
+          modelId,
+          signal: controller.signal,
+          report,
+        }).catch((error) => report({ ...base, status: 'failed', progress: explain(error) }))
       },
       manual?.at === selection ? 0 : delay,
     )

@@ -566,12 +566,10 @@ test('selection explanations verify author identities with a dedicated lookup', 
           },
         },
       )
-      assert.deepEqual(
-        searches.map((args) => args.length),
-        [2, 3],
-      )
+      assert.equal(searches.length, 2)
       assert.notEqual(searches[0][1], searches[1][1])
-      assert.deepEqual(searches[1], [author, searches[1][1], true])
+      assert.deepEqual(searches[0], [author, searches[0][1], undefined, 'gpt-6.1-terra'])
+      assert.deepEqual(searches[1], [author, searches[1][1], true, 'gpt-6.1-terra'])
       assert.equal(checks.length, 2)
       assert.deepEqual(checks[1].author, author)
       assert.equal(checks[1].allowAuthor, undefined)

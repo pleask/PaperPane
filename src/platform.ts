@@ -10,6 +10,10 @@ export type AccountState = {
   error?: string
 }
 interface Bridge {
+  model?: {
+    get: () => Promise<string>
+    set: (id: string) => Promise<string>
+  }
   account?: {
     state: () => Promise<AccountState>
     onChange: (fn: (state: AccountState) => void) => () => void
@@ -26,9 +30,14 @@ interface Bridge {
   closeWindow?: () => Promise<void>
   publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
   onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void
-  searchConcept?: (concept: string, token: string) => Promise<WebSource[]>
-  searchAuthor?: (author: AuthorLookup, token: string, publications?: boolean) => Promise<WebSource[]>
-  findPaper: (title: string, token: string, skipSite?: string) => Promise<Source>
+  searchConcept?: (concept: string, token: string, modelId?: string) => Promise<WebSource[]>
+  searchAuthor?: (
+    author: AuthorLookup,
+    token: string,
+    publications?: boolean,
+    modelId?: string,
+  ) => Promise<WebSource[]>
+  findPaper: (title: string, token: string, skipSite?: string, modelId?: string) => Promise<Source>
   cancelLookup: (token: string) => Promise<void>
   lookupTitle: (
     title: string,
@@ -48,8 +57,8 @@ interface Bridge {
   command: (f: (command: string) => void) => () => void
   external: (url: string) => Promise<void>
   clear: (ids?: string[]) => Promise<void>
-  planResearch: (request: PlanInput, token: string) => Promise<Plan>
-  answerResearch: (request: AnswerInput, token: string) => Promise<Answer>
+  planResearch: (request: PlanInput, token: string, modelId?: string) => Promise<Plan>
+  answerResearch: (request: AnswerInput, token: string, modelId?: string) => Promise<Answer>
   onExplanationText?: (fn: (event: { token: string; text: string }) => void) => () => void
   prepareReader?: () => Promise<void>
   cancelResearch: (token: string) => Promise<void>

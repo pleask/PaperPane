@@ -196,8 +196,8 @@ export function Help({ close }: { close: () => void }) {
           <p>
             Sections end at the next heading of the same or higher level. Click a citation to open the
             full paper. When the bibliography gives no direct link, PaperPane can look up a published
-            title on OpenAlex and arXiv. If that fails and you’re signed in, Terra can search for an open
-            copy using your ChatGPT plan.
+            title on OpenAlex and arXiv. If that fails and you’re signed in, PaperPane can search for an
+            open copy using your ChatGPT plan.
           </p>
           <p>
             {native?.account && (
@@ -209,6 +209,13 @@ export function Help({ close }: { close: () => void }) {
             Ask a question at the bottom of the sidebar. You can refer to earlier answers, open PDFs and
             saved items, even when folded. Close an item to leave it out of future questions.{' '}
             <strong>Follow citations</strong> lets PaperPane look up additional papers.
+            {native.model && (
+              <>
+                {' '}
+                To change the model for all tabs, click its name below the question or choose{' '}
+                <strong>AI model</strong> in the document title menu.
+              </>
+            )}
           </p>
         </>
       )}
@@ -255,7 +262,7 @@ export function Help({ close }: { close: () => void }) {
             these options off in the document title menu.
           </p>
           <p>
-            Explanations and answers use your ChatGPT plan. Terra receives the question or selection,
+            Explanations and answers use your ChatGPT plan. OpenAI receives the question or selection,
             relevant excerpts and PDF crops. Questions can also include earlier exchanges. Web searches
             use a paper title, a short public term or a selected author’s name and field. PaperPane
             checks the pages it cites.

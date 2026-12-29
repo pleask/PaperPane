@@ -96,7 +96,8 @@ const [result] = await packager({
   icon,
   prune: false,
   asar: true,
-  download: {},
+  // Verify the cached archive with the checksums shipped in the pinned Electron package.
+  download: { checksums: JSON.parse(readFileSync('node_modules/electron/checksums.json', 'utf8')) },
   extendInfo: {
     CFBundleDocumentTypes: [
       {

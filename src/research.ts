@@ -2,6 +2,7 @@ import { loc, normal, shorten, type Place } from './core.ts'
 import { columnAt, sectionAt } from './sections.ts'
 import type { Paper } from './paper.ts'
 import { native, explain } from './platform.ts'
+import { currentModel, modelReady } from './model.ts'
 import { backgroundPaper, safeCitationTitle } from './references.ts'
 import { titleKey } from '../desktop/publications.mjs'
 import { resolveCitation, type CitationOptions } from './resolveCitation.ts'
@@ -34,7 +35,7 @@ import {
   type LocalExcerpt,
 } from './readingContext.ts'
 
-type Context = Pick<CitationOptions, 'books' | 'obtain' | 'indexed'> & {
+type Context = Pick<CitationOptions, 'books' | 'obtain' | 'indexed' | 'modelId'> & {
   signal: AbortSignal
   sidebar?: Card[]
   report: (study: Research) => void
@@ -285,6 +286,9 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   const bridge = native
   if (!bridge) throw Error('Use the desktop app to ask about a paper.')
   const { signal, report } = ctx
+  await modelReady
+  signal.throwIfAborted()
+  const modelId = ctx.modelId ?? currentModel()
   let study = base
   const publish = (patch: Partial<Research>) => {
     signal.throwIfAborted()
@@ -395,6 +399,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
             evidence: local.map((e) => e.data),
           },
           token,
+          modelId,
         ),
       )
       if (plan.query) {
@@ -479,6 +484,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
               indexed: ctx.indexed,
               obtain: ctx.obtain,
               signal: sourceSignal,
+              modelId,
               arxivHint: arxivHints.get(t.id),
               onStatus: base.explain
                 ? ({ message }) => publish({ progress: refLabel(ref) + ' · ' + message })
@@ -644,7 +650,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       // Never flash a provisional byline or a profile before its identity
       // and citations have been checked.
       if (!base.explain || !bridge.onExplanationText || mode.allowAuthor || mode.author)
-        return bridge.answerResearch(payload, token)
+        return bridge.answerResearch(payload, token, modelId)
       // This channel carries only the current finding's public answer text.
       // A cancelled request may still finish after another selection starts.
       let active = true
@@ -667,7 +673,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       }
       signal.addEventListener('abort', close, { once: true })
       try {
-        return await bridge.answerResearch(payload, token)
+        return await bridge.answerResearch(payload, token, modelId)
       } finally {
         signal.removeEventListener('abort', close)
         close()
@@ -725,7 +731,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     const author: AuthorLookup = { name, field }
     publish({ progress: 'Looking up ' + name + ' in public research profiles…', preview: undefined })
     try {
-      await searchWeb((token) => searchAuthor(author, token))
+      await searchWeb((token) => searchAuthor(author, token, undefined, modelId))
     } catch (error) {
       signal.throwIfAborted()
       return unresolved('The author search failed. ' + shorten(explain(error), 145))
@@ -744,7 +750,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     if (profile.retryAuthor === true && !profile.findings.length) {
       publish({ progress: 'Looking for publications by ' + name + '…', preview: undefined })
       try {
-        const added = await searchWeb((token) => searchAuthor(author, token, true))
+        const added = await searchWeb((token) => searchAuthor(author, token, true, modelId))
         if (added) profile = await checkProfile()
       } catch {
         // Preserve the original limitation if the follow-up was unavailable.
@@ -856,6 +862,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
               evidence: local.map((e) => e.data),
             },
             token,
+            modelId,
           ),
         )
       } catch (error) {
@@ -935,7 +942,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     if (needsWeb) {
       publish({ progress: 'Searching the web for an explanation…', preview: undefined })
       try {
-        await searchWeb((token) => webSearch(concept, token))
+        await searchWeb((token) => webSearch(concept, token, modelId))
         await refresh()
       } catch (error) {
         signal.throwIfAborted()

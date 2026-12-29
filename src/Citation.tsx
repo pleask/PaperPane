@@ -1,6 +1,7 @@
 import { ExternalLink, FolderOpen, LoaderCircle, RotateCw } from 'lucide-react'
 import type { Target } from './Viewer'
 import { native, type LookupUpdate } from './platform'
+import { modelName } from './model.ts'
 import { useState, useEffect } from 'react'
 
 export type CitationRequest = Target
@@ -59,7 +60,7 @@ export function CitationStatus({
   const doi = to.doi || progress.publisherDOI
   const landing = to.landing || (doi ? 'https://doi.org/' + doi : to.publication?.url)
   const status = progress.agent
-    ? 'Terra is looking for an open copy…'
+    ? modelName() + ' is looking for an open copy…'
     : progress.titleLookup
       ? 'Searching OpenAlex by title…'
       : publisher

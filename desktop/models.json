@@ -1,0 +1,22 @@
+[
+  {
+    "id": "gpt-6.3-astra",
+    "name": "Astra",
+    "version": "6.3"
+  },
+  {
+    "id": "gpt-6.2-sol",
+    "name": "Sol",
+    "version": "6.2"
+  },
+  {
+    "id": "gpt-6.1-terra",
+    "name": "Terra",
+    "version": "6.1"
+  },
+  {
+    "id": "gpt-6-luna",
+    "name": "Luna",
+    "version": "6"
+  }
+]

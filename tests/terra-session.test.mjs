@@ -112,7 +112,7 @@ function fixture(t, options = {}) {
               ...options.thread,
             },
             isolatedDynamicTools: true,
-            model,
+            model: p.model,
             modelProvider: 'openai',
             approvalPolicy: 'never',
             sandbox: { type: 'readOnly', networkAccess: false },
@@ -167,6 +167,34 @@ function fixture(t, options = {}) {
   t.after(() => reader.close())
   return { reader, servers, logins, calls, turns, fallbacks, messages }
 }
+
+test('each concurrent request uses its own model on one warm connection', async (t) => {
+  const { reader, servers, calls, turns, fallbacks } = fixture(t)
+  const ids = ['gpt-6.3-astra', 'gpt-6.2-sol', model, 'gpt-6-luna']
+  await Promise.all(ids.map((id) => reader.request(request('Read with ' + id, { model: id }))))
+  assert.equal(servers.length, 1)
+  assert.deepEqual(
+    calls('thread/start')
+      .map((m) => m.params.model)
+      .sort(),
+    [...ids].sort(),
+  )
+  assert.equal(turns.length, ids.length)
+  assert.equal(fallbacks.length, 0)
+  await assert.rejects(reader.request(request('invalid', { model: 'unlisted' })), /AI model/)
+  assert.equal(calls('thread/start').length, ids.length)
+})
+
+test('a helper that ignores a model switch receives no prompt and the retry keeps the requested model', async (t) => {
+  const { reader, turns, fallbacks, messages } = fixture(t, { handshake: { model } })
+  const input = request('Private passage', { model: 'gpt-6-luna' })
+  assert.deepEqual(await reader.request(input), { answer: 'one-shot' })
+  assert.ok(!JSON.stringify(messages).includes(input.prompt))
+  assert.equal(turns.length, 0)
+  assert.equal(fallbacks[0].model, input.model)
+  await reader.request(request('Next passage', { model: 'gpt-6.2-sol' }))
+  assert.equal(fallbacks[1].model, 'gpt-6.2-sol')
+})
 
 test('the app server stays warm while each selection gets an isolated thread and inline crops', async (t) => {
   const { reader, servers, logins, calls, turns, fallbacks, messages } = fixture(t)

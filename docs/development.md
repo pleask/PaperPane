@@ -56,4 +56,4 @@ The disk image and SHA-256 checksum are in `release/<version>/`. The build uses 
 
 ## Before sharing a build
 
-Keep the source checkout free of personal PDFs, local data and credentials. Upload the disk image and its checksum. The README also links to a captioned demo hosted on the 0.5.1 release. Never include the Application Support directory, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.
+Keep the source checkout free of personal PDFs, local data and credentials. Upload the disk image and its checksum to the same GitHub release. Update both download links in the README and check that the installer they point to matches the version you tested. Keep the embedded demo in place. Never include the Application Support directory, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.

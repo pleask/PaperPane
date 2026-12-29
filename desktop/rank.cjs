@@ -1,5 +1,6 @@
 'use strict'
 const childProcess = require('node:child_process')
+const { defaultModel, modelInfo } = require('./models.cjs')
 const { tmpdir, homedir } = require('node:os')
 const { join, dirname } = require('node:path')
 const fs = require('node:fs')
@@ -207,6 +208,7 @@ function jpegCrop(image) {
 // The CLI sees a disposable working directory, optional cropped images, and a prompt over stdin.
 // Only isolated citation, public concept and researcher lookups have web access.
 async function codexJson({
+  model = defaultModel,
   prompt,
   schema,
   signal,
@@ -216,6 +218,7 @@ async function codexJson({
   timeoutMs = 20000,
   purpose = 'rank the passages',
 }) {
+  const { name } = modelInfo(model)
   const search = Boolean(searchDomains)
   if (!Array.isArray(images) || images.length > 3 || (search && images.length))
     throw Error('Unsupported image request.')
@@ -252,7 +255,7 @@ async function codexJson({
         '--no-subagents',
         ...codexFlags(searchDomains),
         '--model',
-        'gpt-6.1-terra',
+        model,
         ...attachments,
         '--output-schema',
         schemaFile,
@@ -265,8 +268,8 @@ async function codexJson({
       stop,
       timeout,
       search
-        ? 'Terra could not search. Check your connection and ChatGPT plan.'
-        : 'Terra could not ' + purpose + '. Check your connection and ChatGPT plan.',
+        ? name + ' could not search. Check your connection and ChatGPT plan.'
+        : name + ' could not ' + purpose + '. Check your connection and ChatGPT plan.',
       search && searchStatus,
     )
     if (stop?.aborted) throw Error('Cancelled.')
@@ -280,8 +283,8 @@ async function codexJson({
     if (deadline.aborted)
       throw Error(
         search
-          ? 'Terra could not complete the search within ' + timeout / 1000 + ' seconds.'
-          : 'Terra could not ' + purpose + ' within ' + timeout / 1000 + ' seconds.',
+          ? name + ' could not complete the search within ' + timeout / 1000 + ' seconds.'
+          : name + ' could not ' + purpose + ' within ' + timeout / 1000 + ' seconds.',
       )
     throw error
   } finally {

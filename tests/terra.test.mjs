@@ -48,6 +48,25 @@ function mockCli(t, options = {}) {
   })
   return calls
 }
+test('citation searches use the selected model for both the command and progress updates', async (t) => {
+  const calls = mockCli(t)
+  for (const [id, name] of [
+    ['gpt-6.3-astra', 'Astra'],
+    ['gpt-6.2-sol', 'Sol'],
+    ['gpt-6.1-terra', 'Terra'],
+    ['gpt-6-luna', 'Luna'],
+  ]) {
+    const messages = []
+    await findPaper(citation, undefined, (message) => messages.push(message), id)
+    const { args } = calls.at(-1)
+    assert.equal(args[args.indexOf('--model') + 1], id)
+    assert.ok(messages.length >= 2 && messages.every((text) => text.includes(name)))
+  }
+  const before = calls.length
+  await assert.rejects(findPaper(citation, undefined, undefined, 'unlisted'), /AI model/)
+  assert.equal(calls.length, before)
+})
+
 test('only citation fields reach a restricted, ephemeral Terra web search', async (t) => {
   const calls = mockCli(t, { reply: { title: title.replace('zero-shot', 'ZERO SHOT'), url } })
   const result = await findPaper({ ...citation, passages: ['Private draft.'], path: '/secret' })

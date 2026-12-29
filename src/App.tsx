@@ -56,7 +56,7 @@ import { CardView, External, type Pick } from './side.tsx'
 import { useStack } from './useStack.ts'
 import { chronological, isClip, restoreWebCard, type Card } from './stack.ts'
 import { AnswerView } from './AnswerView.tsx'
-import { AskComposer } from './sources.tsx'
+import { AskComposer, ModelPicker } from './sources.tsx'
 
 type Session = {
   position: Pos
@@ -1178,10 +1178,11 @@ function Desk({
                       </span>
                     </button>
                   )}
+                  <ModelPicker menu tell={tell} />
                   <button
                     role="menuitemcheckbox"
                     aria-checked={auto}
-                    title="Send highlighted text and relevant context to Terra using your ChatGPT plan"
+                    title="Send highlighted text and relevant context to OpenAI using your ChatGPT plan"
                     onClick={() => {
                       save('explainSelections', !auto)
                       setAuto(!auto)
@@ -1448,6 +1449,7 @@ function Desk({
               <AskComposer
                 book={book}
                 area={questionField}
+                tell={tell}
                 hasConversation={cards.some((c) => c.study?.status === 'complete' && !c.study.explain)}
                 context={questionContext}
                 clear={() => setQuestionContext(undefined)}

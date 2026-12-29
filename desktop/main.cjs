@@ -11,6 +11,8 @@ const { prepareSnapshot } = require('./snapshot.cjs')
 const { planResearch, answerResearch } = require('./research.cjs')
 const researchers = new Map()
 const { createReader } = require('./terra-session.cjs')
+const { modelPreference, modelInfo } = require('./models.cjs')
+const { codexJson } = require('./rank.cjs')
 const reader = createReader()
 const { findPaper } = require('./find-paper.cjs')
 const { searchConcept } = require('./web-source.cjs')
@@ -23,6 +25,13 @@ const smoke = selfTest || (!app.isPackaged && process.argv.includes('--hidden-te
 if (smoke) {
   app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'paperpane-test-')))
   if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
+}
+const models = modelPreference(app.getPath('userData'))
+// One research question may make several calls while the reader changes
+// models for the next question. Each call includes the original choice.
+function forModel(run, id = models.get()) {
+  const { id: model } = modelInfo(id)
+  return (options) => run({ ...options, model })
 }
 // Give the packaged helper a separate home, including on machines where
 // Codex is already installed. The only test profile lives in a temp folder.
@@ -214,6 +223,8 @@ if (account) {
   handle('account-cancel', () => account.cancel())
   handle('account-logout', () => account.logout())
 }
+handle('model-get', () => models.get())
+handle('model-set', (id) => models.set(id))
 handle('initial', () => {
   started = true
   stopWatching()
@@ -321,26 +332,34 @@ async function search(token, run) {
   if (file?.publisherDOI || file?.limit) return file
   return read(remember(file).id)
 }
-handle('search-author', (author, token, publicationsOnly) => {
+handle('search-author', (author, token, publicationsOnly, model) => {
   requireAccount()
   return withLookup(token, (signal, status) =>
     searchAuthor(
       { name: author?.name, field: author?.field, publicationsOnly: publicationsOnly === true },
       signal,
       status,
+      undefined,
+      forModel(codexJson, model),
     ),
   )
 })
-handle('search-concept', (concept, token) => {
+handle('search-concept', (concept, token, model) => {
   requireAccount()
   return withLookup(token, (signal, status) =>
-    searchConcept(concept, signal, status, (url, options) => net.fetch(url, options)),
+    searchConcept(
+      concept,
+      signal,
+      status,
+      (url, options) => net.fetch(url, options),
+      forModel(codexJson, model),
+    ),
   )
 })
-handle('find-paper', async (title, token, skipSite) => {
+handle('find-paper', async (title, token, skipSite, model = models.get()) => {
   requireAccount()
   return search(token, async (signal, status) => {
-    const result = await findPaper({ title, skipSite }, signal, status)
+    const result = await findPaper({ title, skipSite }, signal, status, model)
     signal.throwIfAborted()
     return resolvePaper(
       result.url,
@@ -495,7 +514,7 @@ for (const [channel, handler] of [
   ['plan-research', planResearch],
   ['answer-research', answerResearch],
 ]) {
-  handle(channel, async (data, token) => {
+  handle(channel, async (data, token, model) => {
     requireAccount()
     if (typeof token !== 'string' || !/^[-a-f0-9]{36}$/.test(token) || researchers.has(token))
       throw Error('Invalid research request.')
@@ -510,7 +529,7 @@ for (const [channel, handler] of [
                 send('explanation-text', { token, text })
             }
           : undefined
-      return await handler(data, controller.signal, reader.request, preview)
+      return await handler(data, controller.signal, forModel(reader.request, model), preview)
     } catch (error) {
       if (
         account &&

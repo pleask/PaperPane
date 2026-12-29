@@ -1,15 +1,49 @@
 import { useId, useState, type RefObject } from 'react'
-import { ArrowUp, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Cpu, X } from 'lucide-react'
 import type { Paper } from './paper.ts'
 import type { Selected } from './Viewer.tsx'
 import type { AskInput } from './researchTypes.ts'
-import { mod } from './platform.ts'
+import { mod, native } from './platform.ts'
+import { chooseModel, useModel } from './model.ts'
+import models from '../desktop/models.json' with { type: 'json' }
+
+export function ModelPicker({ menu, tell }: { menu?: boolean; tell: (message: string) => void }) {
+  const model = useModel()
+  if (!native?.model) return menu ? null : <span>{model.name}</span>
+  const fullName = model.name + ' ' + model.version
+  return (
+    <span className="model-picker">
+      {menu && (
+        <>
+          <Cpu size={15} aria-hidden="true" />
+          <span aria-hidden="true">AI model</span>
+        </>
+      )}
+      <span className="model-name" aria-hidden="true">
+        {menu ? fullName : model.name} <ChevronDown size={13} />
+      </span>
+      <select
+        aria-label="AI model"
+        title={fullName + ' · Choose the AI model for all tabs'}
+        value={model.id}
+        onChange={(event) => chooseModel(event.currentTarget.value, tell)}
+      >
+        {models.map(({ id, name, version }) => (
+          <option key={id} value={id}>
+            {name} {version}
+          </option>
+        ))}
+      </select>
+    </span>
+  )
+}
 
 export function AskComposer({
   book,
   hasConversation,
   area,
   context,
+  tell,
   clear,
   submit,
 }: {
@@ -17,6 +51,7 @@ export function AskComposer({
   hasConversation: boolean
   area: RefObject<HTMLTextAreaElement | null>
   context?: Selected
+  tell: (message: string) => void
   clear: () => void
   submit: (p: Paper, input: AskInput) => void
 }) {
@@ -27,7 +62,7 @@ export function AskComposer({
   const caption = selected || context?.at.label
   const source = context?.book ?? book
   const hint =
-    'Terra uses your ChatGPT plan to read your question, earlier answers and relevant excerpts or images from the main PDF and sidebar. ' +
+    'PaperPane uses your ChatGPT plan. OpenAI receives your question, earlier answers and relevant excerpts or images from the main PDF and sidebar. ' +
     (follow
       ? 'PaperPane can open cited papers and look up their titles online.'
       : 'Only the main paper and the material in your sidebar will be searched.')
@@ -116,8 +151,9 @@ export function AskComposer({
             <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
             Follow citations
           </label>
-          <span title={hint}>
-            Terra <kbd>{mod}K</kbd>
+          <span className="ask-model" title={hint}>
+            <ModelPicker tell={tell} />
+            <kbd>{mod}K</kbd>
           </span>
           <span id={note} hidden>
             {hint}

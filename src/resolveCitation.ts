@@ -1,4 +1,5 @@
 import type { Place } from './core.ts'
+import { currentModel, modelName } from './model.ts'
 import { publication } from '../desktop/publications.mjs'
 import type { Paper, Source } from './paper.ts'
 import { confirmsTitle } from './identity.ts'
@@ -6,6 +7,7 @@ import { load, native, save, stored, type IndexLimit, type LookupUpdate } from '
 import { localTitleMatch, citationMatch } from './references.ts'
 
 export type CitationOptions = {
+  modelId?: string
   books: Map<string, Paper>
   obtain: (source: Source) => Promise<Paper>
   indexed: (book: Paper) => Promise<void>
@@ -44,6 +46,7 @@ export async function resolveCitation(
     obtain,
     indexed,
     token = crypto.randomUUID(),
+    modelId = currentModel(),
     arxivHint,
     signal,
     active,
@@ -201,12 +204,14 @@ export async function resolveCitation(
     }
     check()
     onProgress?.('agent')
+    onStatus?.({ message: modelName(modelId) + ' is looking for an open copy…' })
     check()
     searching = true
     const source = await native.findPaper(
       title,
       token,
       entry.key?.startsWith('background:') ? undefined : entry.publication?.site,
+      modelId,
     )
     searching = false
     const target = await open(source)

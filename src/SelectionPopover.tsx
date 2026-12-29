@@ -19,6 +19,7 @@ import type { Pick } from './side.tsx'
 import type { Research } from './researchTypes.ts'
 import { clamp, sourceExcerpt } from './core.ts'
 import { mod, native } from './platform.ts'
+import { modelName } from './model.ts'
 import { regionClipboardImage } from './visualEvidence.ts'
 import { ClipView } from './ClipView.tsx'
 import './selection.css'
@@ -259,7 +260,7 @@ export function SelectionPopover({
           <Highlighter size={14} />
         </button>
         {native && !panel && (
-          <button onClick={explain} title="Explain this passage with Terra">
+          <button onClick={explain} title={'Explain this passage with ' + modelName()}>
             <Sparkles size={14} />
             Explain
           </button>

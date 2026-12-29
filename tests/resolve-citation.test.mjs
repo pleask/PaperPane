@@ -73,10 +73,11 @@ function fixture(text = citation + ' arXiv:1706.03762.') {
 
 test('a refused link triggers one search with the parsed title and skips the failed site', async () => {
   const { calls, request, options, target, progress } = fixture()
+  options.modelId = 'gpt-6.3-astra'
   assert.equal(await resolveCitation(request, options), target)
   assert.deepEqual(calls, [
     ['direct', 'https://arxiv.org/pdf/1706.03762', undefined],
-    ['agent', title, token, 'arXiv'],
+    ['agent', title, token, 'arXiv', 'gpt-6.3-astra'],
     ['open', source.id],
   ])
   assert.deepEqual(progress, ['direct', 'agent'])
@@ -91,7 +92,7 @@ test('a restored citation or direct link can use only a unique matching bibliogr
     const { calls, request, options } = fixture()
     request.to = link ? directPaper('https://arxiv.org/abs/1706.03762') : structuredClone(request.to)
     await resolveCitation(request, options)
-    assert.deepEqual(calls[1], ['agent', title, token, 'arXiv'])
+    assert.deepEqual(calls[1], ['agent', title, token, 'arXiv', 'gpt-6.1-terra'])
   }
   const { calls, request, options, book } = fixture()
   book.places.push({ ...request.to, key: 'cite.other' })
@@ -123,7 +124,7 @@ test('a reliable citation with no link can be searched after indexing', async ()
   await resolveCitation(request, options)
   assert.deepEqual(calls, [
     ['title', title, token, { author: 'Vaswani', year: 2017 }],
-    ['agent', title, token, undefined],
+    ['agent', title, token, undefined, 'gpt-6.1-terra'],
     ['open', source.id],
   ])
 })
@@ -260,7 +261,7 @@ test('a background lead is not an arbitrary web query and a wrong proposed ID ca
   assert.equal(actual, target)
   assert.deepEqual(calls, [
     ['lookup', 'https://arxiv.org/pdf/2103.00020'],
-    ['agent', title, token, undefined],
+    ['agent', title, token, undefined, 'gpt-6.1-terra'],
     ['open', source.id],
   ])
   assert.equal(saved.get('source:reader:' + lead.key), JSON.stringify(source.id))
@@ -354,7 +355,7 @@ test('a rate limit gives a retry time when signed out without preventing an auto
   bridge.account = { state: async () => ({ status: 'signedIn' }) }
   assert.equal(await resolveCitation(request, options), target)
   assert.deepEqual(calls, [
-    ['agent', title, token, undefined],
+    ['agent', title, token, undefined, 'gpt-6.1-terra'],
     ['open', source.id],
   ])
 })

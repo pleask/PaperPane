@@ -4,7 +4,7 @@ PaperPane is a Mac reader for research papers and saved webpages. Click a figure
 
 https://github.com/user-attachments/assets/170bb59e-ea1f-43e8-a9d6-4e505076a88e
 
-**[Download PaperPane for Mac](https://github.com/pleask/PaperPane/releases/download/v0.6.3/PaperPane-0.6.3-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.6.3)
+**[Download PaperPane 0.8.1 for Mac](https://github.com/pleask/PaperPane/releases/download/v0.8.1/PaperPane-0.8.1-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.8.1)
 
 ## Getting started
 
@@ -24,7 +24,11 @@ To try your own paper, drop it on the window or press **⌘O**. Select text or d
 
 ## Saved webpages and PaperLedge
 
-PaperPane 0.8 opens PDFs and saved HTML pages in [tabs](docs/reading.md#document-tabs). Each tab has its own sidebar and reading position. Saved webpages reflow when you resize the window or change the text size. With PaperLedge 0.5.3 and PaperPane 0.7.3 or later, you can also click a page number or **Snapshot** beside a note in PaperLedge to open its original passage. Choose a snapshot in PaperLedge or drop the file into PaperPane. You can select text, follow links, ask questions and annotate the saved article. Reading it works offline. [How snapshots and folder notes work](docs/reading.md#saved-webpages-and-folder-notes).
+In [PaperLedge](https://github.com/pleask/PaperLedge), select a saved webpage and click **Open snapshot**. You can also drag an HTML file into PaperPane. Each document opens in its own [tab](docs/reading.md#document-tabs) and keeps its sidebar and reading position. Saved articles reflow as you resize the window, and you can read and annotate them offline.
+
+**If Open snapshot does nothing**, check **PaperPane → About PaperPane**. Version 0.6.3 and earlier only open PDFs. Quit PaperPane with **⌘Q**, replace it in **Applications** with the download above, then open it and try the same snapshot again. Your saved pages stay in your library.
+
+With PaperLedge 0.5.3 or later, you can also click a page number or **Snapshot** beside a note to open its original passage. [How snapshots and folder notes work](docs/reading.md#saved-webpages-and-folder-notes).
 
 ## Taking notes
 
@@ -38,11 +42,11 @@ Choose **Sign in with ChatGPT** at the bottom of the sidebar to enable questions
 
 Select an author’s name to look up their research, or a term, equation or value for an explanation. If the authors give a setting without explaining it, PaperPane can follow the citation and show you the relevant passage in the original paper. If the papers still leave a term unexplained, PaperPane searches the web for the concept and links to the pages it used.
 
-Press **⌘K** to ask a question. With the guide open, try _How many mistakes did the new method make?_ Then ask _If it made twice as many, how would that compare with the old method?_ You can check the answer against the original pages in the sidebar.
+Press **⌘K** to ask a question. Click the model name below the question box to switch between Astra 6.3, Sol 6.2, Terra 6.1 (the default) and Luna 6. With the guide open, try _How many mistakes did the new method make?_ Then ask _If it made twice as many, how would that compare with the old method?_ You can check the answer against the original pages in the sidebar.
 
 ## What leaves your Mac
 
-You can read, annotate and export local PDFs offline. PaperPane stores private notes on this Mac. If you choose to share new notes, it saves a separate file beside the document. Anyone with access to that folder can read it. PaperPane keeps the notebook out of its AI requests. Opening a citation or following one during an explanation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, Terra can search for a copy using the published title. You can also attach a PDF yourself.
+You can read, annotate and export local PDFs offline. PaperPane stores private notes on this Mac. If you choose to share new notes, it saves a separate file beside the document. Anyone with access to that folder can read it. PaperPane keeps the notebook out of its AI requests. Opening a citation or following one during an explanation can send the cited paper’s identifier or title to a publisher, OpenAlex or arXiv to find a copy. If PaperPane can’t verify an open PDF and you’re signed in, the selected model can search for a copy using the published title. You can also attach a PDF yourself.
 
 When you use AI, OpenAI receives your question or selection and relevant evidence, which may include text, figures and earlier answers. **Automatic explanations and web lookup are on by default after sign-in.** A web search can receive a selected author’s name and research field, or a short topic such as _linear learning rate warmup_. PaperPane visits the results to check their contents. You can disable automatic explanations before signing in. The document title menu also lets you turn off web lookup separately. See [data and account settings](docs/reading.md#model-use-and-limits) before working with sensitive papers.
 
