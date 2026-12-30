@@ -38,7 +38,7 @@ For suggested references, `src/Viewer.tsx` measures the visible part of each PDF
 
 `desktop/snapshot.cjs` parses a saved webpage offline in an isolated Electron session. The renderer receives an allowlisted tree of text, markup and embedded images. `src/webDocument.ts` indexes logical paragraphs and `src/webGeometry.ts` locates selections and highlights after reflow. `src/documentTabs.tsx` manages tab order and keeps only the active workspace attached to the window.
 
-Screenshots and local build files belong under `work/`. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
+Keep test screenshots and local build files under `work/`. The README uses light and dark screenshots in `docs/`. Use the built-in guide or a fictional example for these images and check both appearances before publishing. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
 
 Two optional tests use a developer’s ChatGPT plan. `npm run test:terra` searches for a public paper. `npm run test:definitions` times explanations for highlights in the guide after a build.
 
@@ -89,4 +89,4 @@ Open [Build release packages](https://github.com/pleask/PaperPane/actions/workfl
 
 ## Before sharing a build
 
-Keep the source checkout free of personal PDFs, local data and credentials. Upload the installer and its checksum to the same GitHub release. Check that any download links in the README match the version you tested. Keep the embedded demo in place. Never include the PaperPane profile, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.
+Keep the source checkout free of personal PDFs, local data and credentials. Upload the installer and its checksum to the same GitHub release. Check that the README download links and screenshots match the version you tested. Never include the PaperPane profile, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.

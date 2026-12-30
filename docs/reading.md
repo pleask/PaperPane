@@ -46,10 +46,16 @@ Suggestions are off by default. To turn them on, use the wand in the question bo
 
 When you pause scrolling, up to three references mentioned in the visible text appear at the end of the sidebar. A wand beside the title marks each suggestion. Figures, tables and equations open automatically. Sections and appendices start collapsed. Click a title to expand or collapse it.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="suggestions-dark.png">
-  <img src="suggestions.png" alt="Figure 1 pinned above a suggested table and collapsed appendix, with the wand switch in the question box">
-</picture>
+<p align="center">
+  <a href="suggestions.png">
+    <picture>
+      <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="suggestions-detail-dark.png">
+      <source media="(max-width: 600px)" srcset="suggestions-detail.png">
+      <source media="(prefers-color-scheme: dark)" srcset="suggestions-dark.png">
+      <img src="suggestions.png" alt="Figure 1 pinned above a suggested table and collapsed appendix, with the wand switch in the question box">
+    </picture>
+  </a>
+</p>
 
 - **Pin** moves a preview to the top of your sidebar and keeps it open or collapsed as you left it. It stays there when you scroll away or switch suggestions off. Pin a multi-page table to see all its pages.
 - **×** dismisses a suggestion for this tab. Turning suggestions off and back on in the tab clears its dismissals. Turning suggestions off leaves your own items in place.
@@ -61,6 +67,8 @@ PaperPane uses the PDF’s links, captions and numbered references on your devic
 ## Saved webpages and folder notes
 
 Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. In PaperPane 0.8 and later, the article flows continuously and wraps to the width of the window. The zoom controls change the text size. Use **Contents** to jump to a heading, click a footnote link to follow it or Shift-click to read it alongside. You can search, select text, keep excerpts in the sidebar and use Ask. Embedded images stay available offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
+
+If **Open snapshot** does nothing on a Mac, check **PaperPane → About PaperPane**. Version 0.6.3 and earlier only open PDFs. Quit PaperPane with **⌘Q**, [install the current version](../README.md#getting-started) and open the snapshot again. Your saved pages stay in your library.
 
 When a PaperLedge folder contains a Zotero import, PaperPane reads the annotations belonging to that exact PDF or snapshot. Hover over a coloured pin, a highlight or a notebook entry to preview the comment and author. Press Escape to dismiss the preview. Click the pin or open **Notes** to read the full note. General item notes stay in the notebook. A comment whose original position is unavailable has no page link. The imported notes are read-only. You can add your own comment on the same passage.
 
@@ -78,12 +86,23 @@ Folder notes are tied to the exact file contents. Keep the old copy when replaci
 
 In the guide, open **Figure 1**, select **80%** on the first page and press **⌘N**. The editor opens below the figure so you can keep it in sight as you write. Try typing “40 mistakes out of 200. #metrics” and adding a checklist. Choose **Preview** to tick off an item. PaperPane saves as you type. Press **⌘Enter** when you’re done.
 
-![A note about the highlighted 80% on a dark page, with the original chart above the editor](notebook.png)
+Open **Notes** with **⇧⌘N** to see your notes in page order. Here, two highlighted passages lead to a calculation and a checklist.
+
+<p align="center">
+  <a href="notebook.png">
+    <picture>
+      <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="notebook-detail-dark.png">
+      <source media="(max-width: 600px)" srcset="notebook-detail.png">
+      <source media="(prefers-color-scheme: dark)" srcset="notebook-dark.png">
+      <img src="notebook.png" alt="The Notes panel shows the #accuracy tag, a calculation and a checklist beside the highlighted passages.">
+    </picture>
+  </a>
+</p>
 
 - Press **⇧⌘H** to highlight a selection without writing a comment. Click the highlight or its margin marker to add one later.
 - Press **⌘N** with nothing selected to write about the current page. Use the note button on a sidebar item to write about a figure, equation or passage. You can also select text in a cited PDF.
 - Pick a colour or pin a note you want to come back to. The editor supports Markdown headings, emphasis, inline code, lists and checkboxes.
-- Open **Notes** with **⇧⌘N**. Search **This paper** or **All papers** for a phrase, a quotation or a tag. **To do** shows notes with unfinished tasks. Click a note’s page link to return to its source.
+- Search **This paper** or **All papers** for a phrase, a quotation or a tag. **To do** shows notes with unfinished tasks. Click a note’s page link to return to its source.
 - Use **Trash** to restore a deleted note or remove it permanently. Clearing the recent list leaves notes in place.
 
 For private notes on a paper you rebuild, PaperPane tries to find the original passage even if the page number changes. Check the location after substantial edits. If the source is unavailable, you can still read the saved quotation and your comment.
