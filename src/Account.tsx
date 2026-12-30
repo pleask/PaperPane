@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, LoaderCircle, MessageCircleQuestion } from 'lucide-react'
-import { native, type AccountState } from './platform.ts'
+import { device, native, type AccountState } from './platform.ts'
 import { Modal } from './widgets.tsx'
 
 export function useAccount() {
@@ -90,8 +90,8 @@ export function AccountDialog({ state, close, auto, setAuto }: Props) {
         ) : connected ? (
           <>
             <p>
-              PaperPane is connected to ChatGPT on this Mac. Signing out stops active questions. Your
-              saved answers stay with the papers you’ve read.
+              PaperPane is connected to ChatGPT on this {device}. Signing out stops active questions.
+              Your saved answers stay with the papers you’ve read.
             </p>
           </>
         ) : (

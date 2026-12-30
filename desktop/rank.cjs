@@ -6,7 +6,7 @@ const { join, dirname } = require('node:path')
 const fs = require('node:fs')
 const { mkdtemp, writeFile, readFile, rm } = require('node:fs/promises')
 
-// The release uses only its signed helper. A developer checkout can use the
+// The release uses only its verified helper. A developer checkout can use the
 // existing CLI, but a packaged app never searches PATH or reads ~/.codex.
 let bundled
 function useBundledRuntime(binary, home) {
@@ -25,8 +25,9 @@ function executable() {
 }
 
 function codexEnv(cmd) {
-  // Do not inherit API keys, user shell customisations or third-party model providers.
-  return {
+  // Keep the system proxy route for login and requests. Do not inherit API
+  // keys, certificate overrides, custom model providers or shell settings.
+  const env = {
     ...(bundled
       ? { HOME: bundled.home, CODEX_HOME: bundled.home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }
       : {
@@ -37,6 +38,12 @@ function codexEnv(cmd) {
     TERM: 'dumb',
     TMPDIR: tmpdir(),
   }
+  for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY']) {
+    for (const key of [name, name.toLowerCase()]) {
+      if (process.env[key] !== undefined) env[key] = process.env[key]
+    }
+  }
+  return env
 }
 async function checkChatGPT(dir, stop) {
   const login = await run(

@@ -47,7 +47,7 @@ async function read() {
     })
     emit({ items, ready: true, error: undefined })
   } catch {
-    emit({ error: 'Couldn’t load notes from this Mac.' })
+    emit({ error: 'Couldn’t load your local notes.' })
   } finally {
     loading = false
   }
@@ -70,7 +70,7 @@ async function flush(id: string, note: Note | null) {
     if (dirty.get(id) === note)
       emit({
         saving: false,
-        error: 'Couldn’t save to this Mac. Keep PaperPane open and retry or export your notes.',
+        error: 'Couldn’t save your notes locally. Keep PaperPane open and retry or export your notes.',
       })
   }
 }

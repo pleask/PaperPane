@@ -6,23 +6,19 @@ const { join } = require('node:path')
 const { createServer } = require('node:http')
 if (!process.versions.electron) {
   const dir = mkdtempSync(join(require('node:os').tmpdir(), 'paperpane-html-test-'))
-  try {
-    const run = require('node:child_process').spawnSync(require('electron'), [__filename, dir], {
-      stdio: 'inherit',
-      timeout: 45000,
+  require('./electron-check.cjs')({ args: [__filename, dir] })
+    .catch((error) => {
+      console.error(error)
+      process.exitCode = 1
     })
-    if (run.error) throw run.error
-    process.exitCode = run.status ?? 1
-  } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
-  }
+    .finally(() => rmSync(dir, { recursive: true, force: true, maxRetries: 3 }))
   return
 }
 const { app, BrowserWindow } = require('electron')
 const { prepareSnapshot } = require('../desktop/snapshot.cjs')
 
 if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
-app.setPath('userData', process.argv[2])
+app.setPath('userData', process.argv.at(-1))
 app.on('window-all-closed', () => {})
 const open = (html, meta) => prepareSnapshot(Buffer.from(html), meta)
 function flatten(nodes) {

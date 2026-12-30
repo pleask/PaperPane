@@ -28,7 +28,7 @@ try {
   console.log('Loaded document', await page.title())
   await page.waitForTimeout(850)
   await page.screenshot({ path: 'work/native.png' })
-  assert.equal(await page.evaluate(() => window.paperPane.mac), true)
+  assert.equal(await page.evaluate(() => window.paperPane.mac), process.platform === 'darwin')
   const question = page.locator('.rail textarea[aria-label="Question"]')
   await question.waitFor()
   assert.equal(await page.locator('.toolbar .ask-button,dialog[open]').count(), 0)
@@ -149,7 +149,10 @@ try {
       })
     await page.getByRole('button', { name: 'Note', exact: true }).click()
     const entry = page.locator('.note-entry'),
-      saved = page.getByText('Saved on this Mac', { exact: true })
+      saved = page.getByText(
+        process.platform === 'darwin' ? 'Saved on this Mac' : 'Saved on this computer',
+        { exact: true },
+      )
     const message = 'Compare the two denominators. #review'
     await entry.fill(message)
     await saved.waitFor()

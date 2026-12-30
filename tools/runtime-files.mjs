@@ -7,6 +7,7 @@ export const desktopFiles = [
   'companion.cjs',
   'snapshot.cjs',
   'find-paper.cjs',
+  'launch.cjs',
   'main.cjs',
   'models.cjs',
   'models.json',

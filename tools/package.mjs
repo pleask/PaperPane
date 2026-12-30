@@ -4,10 +4,11 @@ import { packager } from '@electron/packager'
 import { createCanvas } from '@napi-rs/canvas'
 import { readFileSync, cpSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { resolve, join } from 'node:path'
+import { basename, resolve, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { makeDeb } from './debian.mjs'
 
-if (process.platform !== 'darwin')
-  throw Error('Packaging requires a Mac. The reader also runs from npm start.')
+const linux = process.platform === 'linux'
 const helpers = await prepareHelpers()
 const base = resolve('work/package'),
   app = join(base, 'app'),
@@ -19,12 +20,12 @@ mkdirSync(iconset, { recursive: true })
 cpSync('dist', join(app, 'dist'), { recursive: true })
 mkdirSync(join(app, 'desktop'))
 for (const file of desktopFiles) cpSync(join('desktop', file), join(app, 'desktop', file))
-const { name, productName, version, description, main, devDependencies } = JSON.parse(
+const { name, productName, desktopName, version, description, main, devDependencies } = JSON.parse(
   readFileSync('package.json', 'utf8'),
 )
 writeFileSync(
   join(app, 'package.json'),
-  JSON.stringify({ name, productName, version, description, main }),
+  JSON.stringify({ name, productName, desktopName, version, description, main }),
 )
 for (const pt of [16, 32, 128, 256, 512])
   for (const density of [1, 2]) {
@@ -80,53 +81,73 @@ for (const pt of [16, 32, 128, 256, 512])
       canvas.toBuffer('image/png'),
     )
   }
-const icon = join(base, 'PaperPane.icns')
-execFileSync('iconutil', ['-c', 'icns', '-o', icon, iconset])
+const icon = linux ? join(iconset, 'icon_512x512.png') : join(base, 'PaperPane.icns')
+if (!linux) execFileSync('iconutil', ['-c', 'icns', '-o', icon, iconset])
 const [result] = await packager({
   dir: app,
   name: productName,
-  appBundleId: 'local.paperpane.reader',
-  appCategoryType: 'public.app-category.productivity',
   out: resolve('release', version),
-  platform: 'darwin',
-  darwinDarkModeSupport: true,
+  platform: process.platform,
   arch: process.arch,
   electronVersion: devDependencies.electron,
   overwrite: true,
-  icon,
   prune: false,
   asar: true,
   // Verify the cached archive with the checksums shipped in the pinned Electron package.
   download: { checksums: JSON.parse(readFileSync('node_modules/electron/checksums.json', 'utf8')) },
-  extendInfo: {
-    CFBundleDocumentTypes: [
-      {
-        CFBundleTypeName: 'PDF Document',
-        CFBundleTypeRole: 'Viewer',
-        LSHandlerRank: 'Alternate',
-        LSItemContentTypes: ['com.adobe.pdf'],
-      },
-      {
-        CFBundleTypeName: 'Saved webpage',
-        CFBundleTypeRole: 'Viewer',
-        LSHandlerRank: 'Alternate',
-        LSItemContentTypes: ['public.html'],
-      },
-    ],
-    NSHighResolutionCapable: true,
-    NSHumanReadableCopyright: 'PaperPane · Mac beta',
-  },
+  ...(linux
+    ? { executableName: name }
+    : {
+        icon,
+        appBundleId: 'local.paperpane.reader',
+        appCategoryType: 'public.app-category.productivity',
+        darwinDarkModeSupport: true,
+        extendInfo: {
+          CFBundleDocumentTypes: [
+            {
+              CFBundleTypeName: 'PDF Document',
+              CFBundleTypeRole: 'Viewer',
+              LSHandlerRank: 'Alternate',
+              LSItemContentTypes: ['com.adobe.pdf'],
+            },
+            {
+              CFBundleTypeName: 'Saved webpage',
+              CFBundleTypeRole: 'Viewer',
+              LSHandlerRank: 'Alternate',
+              LSItemContentTypes: ['public.html'],
+            },
+          ],
+          NSHighResolutionCapable: true,
+          NSHumanReadableCopyright: 'PaperPane · Mac beta',
+        },
+      }),
 })
 const bundle = join(result, productName + '.app')
-const contents = join(bundle, 'Contents')
+const contents = linux ? result : join(bundle, 'Contents')
 addNotices(contents)
 // Sign the Electron tree before adding the original signed third-party
 // helpers. Re-seal only the outer bundle so we preserve OpenAI's signature.
-execFileSync('codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'inherit' })
-const bin = join(contents, 'Helpers')
+if (!linux) execFileSync('codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'inherit' })
+const bin = join(linux ? join(result, 'resources') : contents, 'Helpers')
 mkdirSync(bin, { recursive: true })
 for (const name of helpers) cpSync(join('work/codex-runtime', name), join(bin, name))
-execFileSync('codesign', ['--force', '--sign', '-', bundle], { stdio: 'inherit' })
+if (!linux) execFileSync('codesign', ['--force', '--sign', '-', bundle], { stdio: 'inherit' })
 for (const name of helpers) await verifyHelper(join(bin, name))
-execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], { stdio: 'inherit' })
-console.log('Verified local macOS build:', bundle)
+if (linux) {
+  cpSync(icon, join(result, 'resources', 'paperpane.png'))
+  const deb = makeDeb({
+    name,
+    productName,
+    description,
+    version,
+    out: result,
+    icon,
+    mimeTypes: ['application/pdf', 'text/html'],
+  })
+  const digest = createHash('sha256').update(readFileSync(deb)).digest('hex')
+  writeFileSync(deb + '.sha256', digest + '  ' + basename(deb) + '\n')
+  console.log('Debian installer ready:', deb)
+} else {
+  execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], { stdio: 'inherit' })
+  console.log('Verified local macOS build:', bundle)
+}

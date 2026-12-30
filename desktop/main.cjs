@@ -7,6 +7,7 @@ const { pathToFileURL } = require('node:url')
 const { createHash, randomBytes } = require('node:crypto')
 const companion = require('./companion.cjs')
 const { takeLocation } = require('./note-location.cjs')
+const { documents, supported } = require('./launch.cjs')
 const { prepareSnapshot } = require('./snapshot.cjs')
 const { planResearch, answerResearch } = require('./research.cjs')
 const researchers = new Map()
@@ -20,8 +21,16 @@ const { searchAuthor } = require('./author-source.cjs')
 const searches = new Map()
 const { resolvePaper, resolveTitle } = require('./arxiv.cjs')
 const root = path.resolve(__dirname, '../dist')
+const linux = process.platform === 'linux'
 const selfTest = process.argv.includes('--self-test')
 const smoke = selfTest || (!app.isPackaged && process.argv.includes('--hidden-test'))
+const pending = documents(process.argv.slice(app.isPackaged ? 1 : 2))
+// Linux launches a second process for each Open With action. Forward only
+// resolved paths so a second invocation can't race the first profile's writes.
+if (linux && !smoke && !app.requestSingleInstanceLock({ files: [...pending] })) {
+  app.quit()
+  return
+}
 if (smoke) {
   app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'paperpane-test-')))
   if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
@@ -41,7 +50,7 @@ let testedHandoff = false
 if (managed) {
   const home = path.join(app.getPath('userData'), 'ChatGPT')
   const exe = app.isPackaged
-    ? path.resolve(process.resourcesPath, '../Helpers/codex')
+    ? path.resolve(process.resourcesPath, linux ? 'Helpers/codex' : '../Helpers/codex')
     : path.resolve(__dirname, '../work/codex-runtime/codex')
   require('./rank.cjs').useBundledRuntime(exe, home)
   account = require('./account.cjs').createAccount({
@@ -62,7 +71,6 @@ protocol.registerSchemesAsPrivileged([
     privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
   },
 ])
-const supported = (name) => /\.(?:pdf|html?)$/i.test(name)
 const opened = new Map()
 const saving = new Map()
 const edits = new Map()
@@ -83,7 +91,6 @@ function identity() {
 let window,
   started = false
 const watched = new Map()
-const pending = new Set(process.argv.slice(app.isPackaged ? 1 : 2).filter(supported))
 const db = path.join(app.getPath('userData'), 'library.json')
 let library = []
 try {
@@ -110,7 +117,7 @@ function save() {
 }
 async function read(id) {
   const item = library.find((f) => f.id === id)
-  if (!item) throw Error('Open this document again from Finder.')
+  if (!item) throw Error('Open this document again from your computer.')
   const html = /\.html?$/i.test(item.name)
   const stat = await fsp.stat(item.path)
   if (!stat.isFile() || stat.size > (html ? 48 : 350) * 1024 * 1024)
@@ -145,7 +152,7 @@ async function read(id) {
         versions: new Map(group.notes.filter((n) => n.mine).map((n) => [n.id, n.updated])),
       })
     } catch {
-      notice = 'Folder notes are unavailable. You can still save notes on this Mac.'
+      notice = 'Folder notes are unavailable. You can still save notes locally.'
     }
   }
   if (html && imported?.restricted)
@@ -201,6 +208,13 @@ app.on('open-file', (e, file) => {
   e.preventDefault()
   if (supported(file)) openFile(file)
 })
+if (linux) {
+  app.on('second-instance', (_event, _argv, _cwd, data) => {
+    if (window?.isMinimized()) window.restore()
+    if (!smoke) window?.focus()
+    if (Array.isArray(data?.files)) for (const file of documents(data.files)) openFile(file)
+  })
+}
 function handle(channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (
@@ -561,10 +575,11 @@ function create() {
     minWidth: 840,
     minHeight: 570,
     title: 'PaperPane',
+    ...(linux && app.isPackaged ? { icon: path.join(process.resourcesPath, 'paperpane.png') } : {}),
     show: false,
     backgroundColor: require('electron').nativeTheme.shouldUseDarkColors ? '#29232f' : '#faf9fb',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 19, y: 22 },
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 19, y: 22 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: managed ? ['--paperpane-account'] : [],
@@ -584,7 +599,7 @@ function create() {
   })
   if (!smoke) window.once('ready-to-show', () => window?.show())
   if (selfTest) {
-    // Exercise the packaged renderer with the Mac's actual appearance
+    // Exercise the packaged renderer with the system appearance
     // before changing the test process's theme. Use a blank part of the
     // guide to check that the PDF itself has followed the window.
     const { nativeTheme } = require('electron')
@@ -696,6 +711,7 @@ app.whenReady().then(async () => {
         action('Reopen closed tab', 'CmdOrCtrl+Shift+T', 'reopen-tab'),
         action('Close tab', 'CmdOrCtrl+W', 'close-tab'),
         { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' },
+        ...(linux ? [{ role: 'quit', accelerator: 'Ctrl+Q' }] : []),
       ],
     },
     { role: 'editMenu' },

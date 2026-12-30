@@ -103,7 +103,8 @@ test('numbered citation groups use individual, metadata-bearing bibliography ent
   const places = [second]
   recoverAnchors(places, [s])
   identifyCitations(places, [s])
-  assert.equal(places.length, 3)
+  assert.equal(places.filter((p) => p.kind === 'citation').length, 3)
+  assert.equal(places.find((p) => p.kind === 'appendix')?.label, 'Appendix A')
   const first = s.links[0].to,
     third = s.links[2].to
   assert.equal(first.arxiv, '2209.00001')
@@ -177,24 +178,95 @@ test('handles one supported entry and numbered bibliography columns at the same 
   assert.match(other.links[1].to.detail, /Lee/)
 })
 
+test('recognises unlinked figure lists, subfigures, supplementary tables and section references', () => {
+  const body = sheet([
+    line('See Figs. 1a, 2 and 3.', 0.1),
+    line('Compare Tables S1 and IV with Table S2.', 0.2),
+    line('In Figure 1, 2 volunteers left.', 0.3),
+    line('See Sec. 3.2 and Appendix A.', 0.4),
+    line('See Fig. 3.1 and Figure 20.', 0.5),
+  ])
+  const captions = sheet([
+    line('Fig. 1: Estimates', 0.1),
+    line('Figure 2. Means', 0.2),
+    line('Table S1: Controls', 0.3),
+    line('TABLE IV', 0.4),
+    line('Section 3.2 — Controls', 0.5),
+    line('Appendix A', 0.6),
+  ])
+  const namedFigure = { ...named('figure.caption.8', 1, 0.7), label: 'Figure 3' }
+  const places = [namedFigure]
+  recoverAnchors(places, [body, captions])
+  assert.deepEqual(targets(body), [
+    'Figure 1',
+    'Figure 2',
+    'Figure 3',
+    'Table S1',
+    'Table IV',
+    'Figure 1',
+    'Section 3.2',
+    'Appendix A',
+  ])
+  assert.equal(body.links[2].to, namedFigure)
+  assert.ok(
+    body.links.every(
+      (l, i) =>
+        l.guessed &&
+        l.rect.w > 0 &&
+        body.links.slice(i + 1).every((other) => !overlap(l.rect, other.rect)),
+    ),
+  )
+  assert.deepEqual(captions.links, [])
+})
+
+test('ambiguous captions, neighbouring prose and external annotations do not create extra links', () => {
+  const external = { url: 'https://example.org', rect: line('', 0.2), excerpt: 'external' }
+  const body = sheet(
+    [
+      line('Table 1 and Figure 2 are ambiguous.', 0.1),
+      line('Compare Figure 3.', 0.2),
+      line('Figure 4.1 shows the results.', 0.3),
+      line('Also see Figure 4.', 0.4),
+      line('Fig. 2a also has two possible destinations.', 0.5),
+    ],
+    [external],
+  )
+  const captions = sheet([
+    line('Table 1. Means', 0.12),
+    line('Table 1. Other means', 0.24),
+    line('Figure 2a. A result', 0.4),
+    line('Figure 2a. Another result', 0.5),
+    line('Figure 3. Charts', 0.6),
+  ])
+  const places = [
+    named('figure.2', 1, 0.65),
+    { ...named('figure.caption.7', 1, 0.81), label: 'Figure 2' },
+  ]
+  recoverAnchors(places, [body, captions])
+  assert.deepEqual(body.links, [external])
+  assert.equal(places.length, 3)
+})
+
 test('reconnects raw destinations only when a unique target matches', () => {
   const left = { ...named('cite.first', 1, 0.2), x: 0.14 }
   const right = { ...named('cite.second', 1, 0.2), x: 0.55 }
   const eq = named('equation.4', 1, 0.4)
+  const fig = named('figure.1', 1, 0.8)
   const pointers = [
     { ...pagePlace(1, 0.2), x: 0.55 },
     pagePlace(1, 0.2),
     pagePlace(1, 0.4),
     pagePlace(1, 0.6),
+    pagePlace(1, 0.8),
   ]
   const s = sheet(
     [],
     pointers.map((to, i) => ({ to, rect: line('', 0.1 + i * 0.05), excerpt: '' })),
   )
-  recoverAnchors([left, right, eq], [s])
+  recoverAnchors([left, right, eq, fig], [s])
   assert.deepEqual(
     s.links.map((l) => l.to),
-    [right, pointers[1], eq, pointers[3]],
+    [right, pointers[1], eq, pointers[3], fig],
   )
   assert.ok(s.links.every((l) => !l.guessed))
 })

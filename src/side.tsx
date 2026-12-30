@@ -9,6 +9,7 @@ import {
   FileInput,
   Maximize,
   NotebookPen,
+  Pin,
   Minimize,
   Type,
   X,
@@ -34,6 +35,7 @@ export function CardView({
   pick,
   promote,
   annotate,
+  keep,
   hover,
   setActive,
   close,
@@ -51,8 +53,9 @@ export function CardView({
   version: number
   record: (c: Card) => void
   pick: Pick
-  promote: () => void
+  promote: (card: Card) => void
   annotate: (page: number) => void
+  keep?: (card: Card) => void
   hover: (t?: Hover) => void
   setActive: (id?: string) => void
   close: () => void
@@ -112,7 +115,7 @@ export function CardView({
         (lookup ? ' pending' : '')
       }
       data-kind={type}
-      aria-label={name}
+      aria-label={keep ? 'Suggested ' + name : name}
       onMouseEnter={() => setActive(loc(card.citation?.ref ?? to))}
       onMouseLeave={() => setActive()}
     >
@@ -144,26 +147,47 @@ export function CardView({
             aria-label={'Open ' + name + ' in main pane'}
             onClick={() => {
               capturePosition()
-              promote()
+              promote(current.current)
             }}
           >
             <span>{book.web ? 'Webpage' : 'p. ' + (n + 1)}</span>
             <ArrowUpRight size={13} />
           </button>
         )}
-        {!lookup && to.layout !== 'unplaced' && (
-          <Icon
-            className="stack-annotate"
-            label={'Add note to ' + name}
-            icon={NotebookPen}
-            size={14}
+        {keep ? (
+          <button
+            className="keep-reference"
+            aria-label={'Keep ' + name + ' in sidebar'}
+            title="Keep in sidebar"
             onClick={() => {
               capturePosition()
-              annotate(n)
+              keep(current.current)
             }}
-          />
+          >
+            <Pin size={13} /> Keep
+          </button>
+        ) : (
+          !lookup &&
+          to.layout !== 'unplaced' && (
+            <Icon
+              className="stack-annotate"
+              label={'Add note to ' + name}
+              icon={NotebookPen}
+              size={14}
+              onClick={() => {
+                capturePosition()
+                annotate(n)
+              }}
+            />
+          )
         )}
-        <Icon className="stack-remove" label={'Remove ' + name} icon={X} size={15} onClick={close} />
+        <Icon
+          className="stack-remove"
+          label={(keep ? 'Dismiss ' : 'Remove ') + name}
+          icon={X}
+          size={15}
+          onClick={close}
+        />
       </div>
       {!card.fold && (
         <div id={bodyId} className="stack-body">
@@ -176,7 +200,12 @@ export function CardView({
               stop={stop}
             />
           ) : clipped ? (
-            <ClipView book={book} to={printed ? { ...to, ...printed } : to} excerpt={card.excerpt} />
+            <ClipView
+              book={book}
+              to={printed ? { ...to, ...printed } : to}
+              excerpt={card.excerpt}
+              preview={!!keep}
+            />
           ) : (
             <>
               <div className="cardmeta">

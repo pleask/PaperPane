@@ -226,9 +226,37 @@ function hasCells(rows: Row[], y: number, em: number, step: 1 | -1) {
   })
 }
 
+function measureClip(rows: Row[], to: Place, mask?: Ink) {
+  const info = inspect(rows, to)
+  const runs = bands(info.local, info.left, info.right, mask)
+  const frame = frameBounds(rows, to, info, runs, mask)
+  return { ...info, runs, frame }
+}
+
 export function clipGeometry(rows: Row[], to: Place, mask?: Ink): Rect {
-  const { hit, lines, left, right, local } = inspect(rows, to)
-  const runs = bands(local, left, right, mask)
+  const measured = measureClip(rows, to, mask)
+  const { frame, lines } = measured
+  if (to.kind !== 'figure' || !mask || !lines.length) return frame
+
+  // A wide gap below a chart can make the following paragraph look
+  // closer to the caption. Reuse the artwork detection from dark mode
+  // to recover separated panels and stop at the end of the caption.
+  const art = artworkBounds(rows, measured, mask)
+  if (!art || art.y >= frame.y - 0.01) return frame
+  const last = lines.at(-1)!
+  const bottom = Math.min(frame.y + frame.h, last.y + last.h + 0.009)
+  const x = Math.min(art.x, frame.x)
+  return { x, y: art.y, w: Math.max(end(frame), end(art)) - x, h: bottom - art.y }
+}
+
+function frameBounds(
+  rows: Row[],
+  to: Place,
+  info: ReturnType<typeof inspect>,
+  runs: Band[],
+  mask?: Ink,
+): Rect {
+  const { hit, lines, left, right, local } = info
   const math = to.kind === 'equation',
     table = to.kind === 'table'
   const em = hit?.r.h || 0.013
@@ -404,11 +432,22 @@ export function continuedTable(rows: Row[], header: Row, frame: Rect, mask?: Ink
 // The artwork and its labels retain the publisher's colours. The prose
 // caption below (or above) it uses the same palette as the rest of the page.
 export function figureArt(rows: Row[], to: Place, ink?: Ink): Rect | undefined {
-  const { hit, lines, left, right } = inspect(rows, to)
+  return artworkBounds(rows, measureClip(rows, to, ink), ink)
+}
+
+function artworkBounds(
+  rows: Row[],
+  measured: ReturnType<typeof measureClip>,
+  ink?: Ink,
+): Rect | undefined {
+  const { hit, lines, left, right, frame } = measured
   if (!hit || !lines.length) return
   const label = hit.r
   const top = label.y,
     em = label.h
+  // PDF text extraction may combine every series label on a baseline.
+  // Such a legend can be as wide as a running title or a line of prose.
+  const legend = (r: Row) => r.h <= 1.15 * em && (r.text.match(/\w\s*=\s*[-−]?\d/g)?.length ?? 0) >= 2
   const last = lines.at(-1)!,
     bottom = last.y + last.h
   // A wrapfigure can occupy just the outer third of an otherwise
@@ -419,7 +458,6 @@ export function figureArt(rows: Row[], to: Place, ink?: Ink): Rect | undefined {
   const a = before.length >= 3 ? Math.max(left, label.x - 0.007) : left
   const b = after.length >= 3 ? Math.min(right, end(label) + 0.007) : right
   const local = rows.filter((r) => r.x + r.w / 2 >= a && r.x + r.w / 2 <= b)
-  const frame = clipGeometry(rows, to, ink)
   const above = top - frame.y,
     below = frame.y + frame.h - bottom
   const min = Math.max(0.033, em * 2.9)
@@ -430,7 +468,7 @@ export function figureArt(rows: Row[], to: Place, ink?: Ink): Rect | undefined {
   // A second plot or a labelled subfigure can be farther from the
   // caption than the gap between paragraphs. Extend across that gap
   // only when there is uninterrupted artwork on the other side.
-  const runs = bands(local, a, b, ink)
+  const runs = a === left && b === right ? measured.runs : bands(local, a, b, ink)
   const panels = local.filter(
     (r) => r.y < top && top - r.y < 0.6 && /^\([a-h]\)\s/i.test(r.text) && r.w > 0.14,
   )
@@ -454,34 +492,51 @@ export function figureArt(rows: Row[], to: Place, ink?: Ink): Rect | undefined {
     const gap = start - run.bottom
     const panel = panels.find((r) => r.y > run.bottom && r.y < start)
     if (gap > Math.max(panel ? 0.15 : 0.08, 4 * em)) break
-    const between = local.filter((r) => middle(r) > run.bottom && middle(r) < start)
+    // A heading with a coloured background can span an entire column.
+    // Don't attach a single isolated text line as an extra panel.
+    if (
+      !panel &&
+      run.bottom - run.top < 2.5 * em &&
+      local.some((r) => middle(r) >= run.top && middle(r) <= run.bottom && !legend(r))
+    )
+      break
+    // Superscripts sometimes merge two prose baselines into a band tall
+    // enough to look like a plot. Check the band itself as well as the gap.
+    const from = run.bottom - run.top < em * 3.2 ? run.top : run.bottom
+    const between = local.filter((r) => middle(r) > from && middle(r) < start)
     if (
       between.some(
         (r) =>
           caption.test(r.text) ||
           (r.text.length > 40 &&
             r.w > (b - a) * 0.5 &&
+            !legend(r) &&
             !(panel && r.y >= panel.y && r.y < panel.y + em * 4)),
       )
     )
       break
-    const head = between.find((r) => r.y - run.bottom < em * 1.8 && r.y < top && r.h >= em * 1.12)
+    const head = between.find(
+      (r) => middle(r) > run.bottom && r.y - run.bottom < em * 1.8 && r.y < top && r.h >= em * 1.12,
+    )
     if (head) break
     start = Math.max(ceiling, run.top - 0.01)
     x0 = Math.min(x0, Math.max(a, run.left - 0.016))
     x1 = Math.max(x1, Math.min(b, run.right + 0.016))
   }
   if (top - start >= min && x0 < x1) {
-    if (!up || start < frame.y - 0.01) {
+    // A native link can land in the middle of a multi-row legend.
+    const splitLegend = local.some((r) => r.y < start && start - r.y < 0.04 && legend(r))
+    if (!up || start < frame.y - 0.01 || splitLegend) {
       // Panel titles or a legend can sit just above the first drawn mark.
       const lead = local.filter(
-        (r) => r.y >= ceiling && r.y >= 0.07 && r.y >= start - 0.12 && r.y < start + 0.004,
+        (r) =>
+          r.y >= ceiling && (r.y >= 0.07 || legend(r)) && r.y >= start - 0.12 && r.y < start + 0.004,
       )
       const gap = lead.length === 1 && top - start > 0.45 ? 0.12 : 0.04
       for (const row of lead) {
         if (
           row.y < start - gap ||
-          row.text.length > 38 ||
+          (row.text.length > 38 && !legend(row)) ||
           row.h > (gap > 0.1 ? 2.2 : 1.3) * em ||
           caption.test(row.text)
         )
@@ -498,7 +553,13 @@ export function figureArt(rows: Row[], to: Place, ink?: Ink): Rect | undefined {
     // Running headers and the rules below them are outside the figure.
     const header = rows.find(
       (r) =>
-        r.y < 0.07 && r.y >= start - 0.012 && r.text.length > 15 && r.w > 0.22 && end(r) > a && r.x < b,
+        r.y < 0.07 &&
+        r.y >= start - 0.012 &&
+        r.text.length > 15 &&
+        r.w > 0.22 &&
+        end(r) > a &&
+        r.x < b &&
+        !legend(r),
     )
     if (header && top - header.y > 0.085) start = Math.max(start, header.y + header.h + 0.004)
     return { x: x0, y: start, w: x1 - x0, h: top - start - 0.003 }

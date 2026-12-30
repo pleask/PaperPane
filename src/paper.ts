@@ -55,10 +55,6 @@ function rect(view: ReturnType<PDFPageProxy['getViewport']>, bounds: number[]): 
     h: Math.abs(d - b) / view.height,
   }
 }
-const near = (a: Rect, b: Rect) =>
-  a.x < b.x + b.w + 0.005 && b.x < a.x + a.w + 0.005 && a.y < b.y + b.h && b.y < a.y + a.h
-const re = /\b(fig(?:ure)?\.?|tab(?:le)?\.?|appendix|section)\s+\(?([A-Z](?:\.\d+)*|\d+(?:\.\d+)*)\b/gi
-const tag = (word: string, num: string) => word.slice(0, 2).toLowerCase() + ':' + num.toUpperCase()
 const clean = (s: string) => normal(s).replace(/[\u0000-\u001f]/g, '')
 const canOpen = (url: string) => /^https?:\/\//i.test(url)
 export class Paper {
@@ -360,7 +356,6 @@ export class Paper {
     sheet.indexed = true
   }
   private enrich() {
-    const targets = new Map<string, Place>()
     for (const t of this.places) {
       const sheet = this.sheets[t.page]
       if (!sheet || t.kind === 'footnote') continue
@@ -390,52 +385,9 @@ export class Paper {
         t.label = clip.label
         if (clip.detail) t.detail = clip.detail
       }
-      const no = clip?.label.split(' ').at(-1) ?? t.key?.split('.').slice(1).join('.')
-      if (no && t.kind !== 'citation') targets.set(tag(t.kind, no), t)
     }
     recoverAnchors(this.places, this.sheets)
     identifyCitations(this.places, this.sheets)
-    // Fallback only for unambiguous, caption-like anchors in otherwise unlinked PDFs.
-    const inferred = new Map<string, Place | null>()
-    this.sheets.forEach((s, page) => {
-      for (const r of s.rows) {
-        const m =
-          /^(Figure|Fig\.|Table|Appendix|Section)\s+([A-Z](?:\.\d+)*|\d+(?:\.\d+)*)(?=[:.](?:\s|$)|\s+[—–]|$)/i.exec(
-            r.text,
-          )
-        if (!m) continue
-        const k = tag(m[1], m[2])
-        if (targets.has(k)) continue
-        const t = named(m[1].toLowerCase().replace('.', '') + '.' + m[2], page, r.y)
-        t.detail = shorten(r.text, 164)
-        inferred.set(k, inferred.has(k) ? null : t)
-      }
-    })
-    for (const [k, t] of inferred)
-      if (t) {
-        targets.set(k, t)
-        this.places.push(t)
-      }
-    for (const [page, s] of this.sheets.entries()) {
-      for (const r of s.rows) {
-        for (const m of r.text.matchAll(re)) {
-          const to = targets.get(tag(m[1], m[2]))
-          if (!to || (to.page === page && Math.abs(to.y - r.y) < 0.025)) continue
-          const candidate = {
-            ...r,
-            x: r.x + (r.w * m.index) / r.text.length,
-            w: (r.w * m[0].length) / r.text.length,
-          }
-          if (
-            s.links.some(
-              (l) => near(l.rect, candidate) || (l.to === to && Math.abs(l.rect.y - r.y) < 0.009),
-            )
-          )
-            continue
-          s.links.push({ rect: candidate, to, excerpt: surrounding(s.rows, candidate), guessed: true })
-        }
-      }
-    }
     this.places.sort(inOrder)
     if (!this.outline.length)
       this.outline = this.places.filter((t) => ['appendix', 'section'].includes(t.kind))

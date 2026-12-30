@@ -13,7 +13,10 @@ const count = (n) =>
   page.waitForFunction((n) => document.querySelectorAll('.note-result').length === n, n)
 const main = page.locator('.mainview')
 const text = 'Compare the new method with the original. #baseline'
-const saved = () => current.getByText('Saved on this Mac').waitFor()
+const saved = () =>
+  current
+    .getByText(process.platform === 'darwin' ? 'Saved on this Mac' : 'Saved on this computer')
+    .waitFor()
 const sample = await readFile('public/guide.pdf')
 async function other(title) {
   const doc = await PDFDocument.load(sample)

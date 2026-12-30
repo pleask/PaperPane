@@ -2,17 +2,19 @@
 
 [Download and installation](../README.md#getting-started) · [Tabs](#document-tabs) · [Sidebar](#using-the-sidebar) · [Notes](#taking-notes) · [Dark mode](#dark-mode) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
 
+On Linux, use **Ctrl** for **⌘**, **Shift** for **⇧** and **Alt** for **⌥**. Press **Ctrl+/** to see the shortcuts in the app.
+
 ## Document tabs
 
 Click **+** or press **⌘T** to choose one or more PDFs and saved webpages. You can also drop files on the main reading area. Drag tabs to rearrange them. A document that’s already open comes to the front, with its reading position, zoom, sidebar and draft question intact.
 
 To read two documents side by side, drop the second file on the sidebar or press **⇧⌘O**. When you open a cited paper in the main pane, it gets its own tab. Switching back takes you to the paragraph where you left off.
 
-Press **⌘W** to close the active tab or **⇧⌘T** to reopen one you closed in this window. Quitting with tabs open saves the list on this Mac. PaperPane loads each document when you select it again. If you move a file, open it again from its new location.
+Press **⌘W** to close the active tab or **⇧⌘T** to reopen one you closed in this window. Quitting with tabs open saves the list on this computer. PaperPane loads each document when you select it again. If you move a file, open it again from its new location.
 
 ## ChatGPT settings
 
-Choose **Sign in with ChatGPT** at the bottom of the sidebar. Check whether you want automatic explanations, then sign in through your browser using your own ChatGPT account. Return to PaperPane when sign-in completes. To disconnect, open the document title menu, choose **ChatGPT account** and select **Sign out**. Your saved excerpts and answers remain on this Mac.
+Choose **Sign in with ChatGPT** at the bottom of the sidebar. Check whether you want automatic explanations, then sign in through your browser using your own ChatGPT account. Return to PaperPane when sign-in completes. To disconnect, open the document title menu, choose **ChatGPT account** and select **Sign out**. Your saved excerpts and answers remain on this computer.
 
 Click the model name below the question box or choose **AI model** in the document title menu. You can use **Astra 6.3**, **Sol 6.2**, **Terra 6.1** (the default) or **Luna 6**. PaperPane remembers your choice across tabs and restarts. It applies to new questions, explanations and citation searches. A question already in progress finishes with the model you started it with.
 
@@ -38,6 +40,18 @@ These options are on by default after sign-in. In the document title menu, switc
 
 Clicking a reference or saved highlight again expands it at the top of the sidebar without duplicating it. Click an item's name to collapse or expand it, or **×** to remove it. Its page number opens the source in the main pane. Drag the divider to resize the sidebar.
 
+### Suggested references
+
+Suggestions are off by default. Turn on **Suggest references** in the PDF sidebar or choose **Suggest references as I read** in the document title menu. PaperPane remembers your setting across papers.
+
+After you pause scrolling, **Suggested** shows up to three references mentioned in the visible text. Figures, tables and equations come first. Sections and appendices start collapsed. When you already have items in **Your sidebar**, all new suggestions start collapsed below them. Click a title to expand it. Suggestions stay still while you use them.
+
+- **Keep** adds the item to your sidebar. For a table that continues onto other pages, the preview shows the first page and **Keep** opens the full table.
+- **×** dismisses a suggestion for this tab. Turning suggestions off and back on in the tab clears its dismissals. Turning suggestions off leaves your own items in place.
+- The page number opens the source in the main pane. Use **Return** to go back to your paragraph.
+
+PaperPane uses the PDF’s links, captions and numbered references on your device. It skips destinations already in view. Scans, ambiguous numbering and unusual layouts can leave gaps. Suggestions work offline without ChatGPT. Only items you keep are added to the saved sidebar and its context for Ask. Ask can still find the same material in the main paper.
+
 ## Saved webpages and folder notes
 
 Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. In PaperPane 0.8, the article flows continuously and wraps to the width of the window. The zoom controls change the text size. Use **Contents** to jump to a heading, click a footnote link to follow it or Shift-click to read it alongside. You can search, select text, keep excerpts in the sidebar and use Ask. Embedded images stay available offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
@@ -48,11 +62,11 @@ If you annotated a saved webpage in an earlier version of PaperPane, the reader 
 
 With PaperLedge 0.5.3 and PaperPane 0.7.3 or later, click a page number or **Snapshot** in PaperLedge’s **Notes** tab to open the original passage. A purple outline identifies the linked pin. Click **Return** to go back to your previous position in the document. Page links you add with **Link page** open the requested PDF page. If the file has changed, PaperPane warns you and skips the jump.
 
-The first time you annotate a document in a connected PaperLedge library, choose **Save beside each document** or **Keep on this Mac**. To change the choice for future notes, open **Notes** and use **Share new notes**. For documents outside a library, this setting applies to the individual file and starts off. Changing it leaves existing notes in their original location.
+The first time you annotate a document in a connected PaperLedge library, choose **Save beside each document** or **Keep on this computer** (**Keep on this Mac** on macOS). To change the choice for future notes, open **Notes** and use **Share new notes**. For documents outside a library, this setting applies to the individual file and starts off. Changing it leaves existing notes in their original location.
 
-Anyone with folder access can read shared notes. PaperPane writes one JSON file per document and Mac, such as `paper.pdf.paperpane-<id>.json`. Keep these files with the document when sharing a folder. The original PDF or webpage stays unchanged. PaperLedge displays these annotations in its **Notes** tab. Other readers can add their own notes without editing yours. Only the Mac that wrote a folder note can edit it in PaperPane.
+Anyone with folder access can read shared notes. PaperPane writes one JSON file per document and computer, such as `paper.pdf.paperpane-<id>.json`. Keep these files with the document when sharing a folder. The original PDF or webpage stays unchanged. PaperLedge displays these annotations in its **Notes** tab. Other readers can add their own notes without editing yours. Only the computer that wrote a folder note can edit it in PaperPane.
 
-Folder notes are tied to the exact file contents. Keep the old copy when replacing a document with a new version. If PaperPane cannot update the folder, the edit stays on the Mac. Check the file and permissions before using **Retry** in Notes. Moving a shared note to Trash removes it from the current folder file. Other readers may already have copies.
+Folder notes are tied to the exact file contents. Keep the old copy when replacing a document with a new version. If PaperPane cannot update the folder, the edit stays on your computer. Check the file and permissions before using **Retry** in Notes. Moving a shared note to Trash removes it from the current folder file. Other readers may already have copies.
 
 ## Taking notes
 
@@ -76,7 +90,7 @@ Export your private notes before clearing app data or moving to another computer
 
 ## Dark mode
 
-PaperPane follows macOS, including scheduled changes. In dark mode the page uses warm, light text on a plum background. Photos and figures keep their printed colours. Unlabelled diagrams, scans and unusual layouts can be hard to distinguish from text. Open the document title menu and choose **Keep original PDF colours** to see pages as printed while the rest of the app stays dark.
+PaperPane follows the light or dark appearance reported by your desktop. In dark mode the page uses warm, light text on a plum background. Photos and figures keep their printed colours. Unlabelled diagrams, scans and unusual layouts can be hard to distinguish from text. Open the document title menu and choose **Keep original PDF colours** to see pages as printed while the rest of the app stays dark.
 
 ## How Ask works
 
@@ -106,7 +120,7 @@ If you’re signed in and the lookup fails, your chosen model can search for an 
 
 ## Model use and limits
 
-The Mac app includes the native [Codex](https://github.com/openai/codex) runtime. The [Codex app server](https://developers.openai.com/codex/app-server/) manages browser authentication and keeps its own profile under `~/Library/Application Support/PaperPane/ChatGPT/`, separate from any other Codex installation. Questions, explanations and AI searches require access to the selected model through your ChatGPT plan and count against its limits. API-key sessions are disabled. Never share your Application Support folder or its contents.
+The macOS and Linux packages include the native [Codex](https://github.com/openai/codex) runtime. The [Codex app server](https://developers.openai.com/codex/app-server/) manages browser authentication and keeps its own profile in the `ChatGPT` folder inside [PaperPane’s local data directory](#local-files), separate from any other Codex installation. Questions, explanations and AI searches require access to the selected model through your ChatGPT plan and count against its limits. API-key sessions are disabled. Never share your PaperPane profile or its contents.
 
 Once you’ve signed in with automatic explanations enabled, opening a paper prepares a local Codex process. This starts no model turn and sends no paper content. Each request gets a fresh temporary thread. PaperPane closes the process after five idle minutes or when you quit.
 
@@ -123,7 +137,7 @@ For definitions, PaperPane looks for relevant pages on a list of academic, refer
 
 ## Local files
 
-PaperPane opens PDFs read-only and remembers your place, excerpts and answers per paper. When the main file changes on disk, PaperPane reloads it and looks for the same passage, falling back to the previous page and position. Files open only in the sidebar are not watched. **Clear recent list** removes other papers' saved reading state. Downloads stay in `~/Library/Application Support/PaperPane/Sources/`.
+PaperPane opens PDFs read-only and remembers your place, excerpts and answers per paper. When the main file changes on disk, PaperPane reloads it and looks for the same passage, falling back to the previous page and position. Files open only in the sidebar are not watched. **Clear recent list** removes other papers' saved reading state. Downloads stay in the `Sources` folder inside PaperPane’s local data directory. On macOS this directory is `~/Library/Application Support/PaperPane/`. On Linux it is `~/.config/PaperPane/`, or `$XDG_CONFIG_HOME/PaperPane/` if you set a different configuration directory.
 
 ## Shortcuts
 

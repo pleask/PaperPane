@@ -1,3 +1,5 @@
+import { Suggestions, type PreviewControls } from './Suggestions.tsx'
+import { referenceKey } from './suggestions.ts'
 import { TabStrip } from './TabStrip.tsx'
 import {
   lastTabs,
@@ -35,6 +37,8 @@ import {
   PanelRight,
   PanelRightOpen,
   Search,
+  ScanLine,
+  Pin,
 } from 'lucide-react'
 import { Paper, type Source } from './paper.ts'
 import {
@@ -48,7 +52,7 @@ import {
   type Jump,
   type Pos,
 } from './core.ts'
-import { load, save, stored, fromFile, native, mod, explain, type Recent } from './platform.ts'
+import { load, save, stored, fromFile, native, mod, shiftMod, explain, type Recent } from './platform.ts'
 import { Drawer, Help, Icon, Pages, Zoom } from './widgets.tsx'
 import { Peek, Viewer, type Anchor, type Hover, type ViewHandle, type Selected } from './Viewer.tsx'
 import { CardView, External, type Pick } from './side.tsx'
@@ -715,6 +719,16 @@ function Desk({
     if (focusRequest) questionField.current?.focus({ preventScroll: true })
   }, [focusRequest])
   const [questionContext, setQuestionContext] = useState<Selected>()
+  const [suggest, setSuggest] = useState(() => stored('suggestReferences', false))
+  const [dismissed, dismiss] = useState(new Set<string>())
+  function toggleSuggestions() {
+    save('suggestReferences', !suggest)
+    setSuggest(!suggest)
+    if (!suggest) toggle(true)
+    dismiss(new Set())
+    documentMenu(false)
+    focus(undefined)
+  }
   const [auto, setAuto] = useState(() => stored('explainSelections', true))
   const [lookUpTerms, setLookUpTerms] = useState(() => stored('lookUpTerms', true))
   const [lookUpWeb, setLookUpWeb] = useState(() => stored('lookUpWeb', true))
@@ -776,6 +790,7 @@ function Desk({
   useEffect(() => {
     if (visible) {
       document.title = book.title + ' — PaperPane'
+      setSuggest(stored('suggestReferences', false))
       setAuto(stored('explainSelections', true))
       setLookUpTerms(stored('lookUpTerms', true))
       setLookUpWeb(stored('lookUpWeb', true))
@@ -838,7 +853,7 @@ function Desk({
       tell('Reopen ' + note.file + ' to show this note in its paper.')
     }
   }
-  const pick: Pick = (p, t, q = '') => {
+  function focusSidebar() {
     if (nb.panel?.mode === 'list') nb.close()
     if (nb.expanded) nb.expand(false)
     focus(undefined)
@@ -846,6 +861,9 @@ function Desk({
     select(undefined)
     toggle(true)
     window.getSelection()?.removeAllRanges()
+  }
+  const pick: Pick = (p, t, q = '') => {
+    focusSidebar()
     stack.add(p, t, q)
   }
   const jumpNumber = useRef(0)
@@ -1018,7 +1036,7 @@ function Desk({
       off?.()
     }
   })
-  function card(c: Card) {
+  function card(c: Card, preview?: PreviewControls) {
     const b = books.get(c.id)
     if (!b) return null
     if (c.study)
@@ -1046,16 +1064,26 @@ function Desk({
         card={current(c)}
         book={b}
         highlights={highlights.get(b.id)}
-        {...{ version, pick, record, hover, external, select, selection }}
+        {...{ version, pick, hover, external, select, selection }}
+        record={preview?.record ?? record}
+        keep={
+          preview
+            ? (item) => {
+                focusSidebar()
+                stack.keep(item)
+              }
+            : undefined
+        }
         annotate={(page) => {
           const at = current(c).at
           const anchor = c.to.kind === 'page' ? pageNote(at.page === page ? at : { page, y: 0 }) : c.to
           nb.begin(b, anchor, anchor.kind === 'passage' || anchor.kind === 'region' ? c.excerpt : '')
         }}
-        promote={() => showMain(c)}
+        promote={showMain}
         close={() => {
           focus(undefined)
-          stack.remove(c)
+          if (suggest && b === book) dismiss((old) => new Set(old).add(referenceKey(c.to)))
+          if (!preview) stack.remove(c)
         }}
         replace={
           origin
@@ -1068,7 +1096,7 @@ function Desk({
           if (origin) void stack.fetchCitation(c, origin)
         }}
         stop={() => stack.stop(c)}
-        collapse={() => stack.fold(c)}
+        collapse={preview?.collapse ?? (() => stack.fold(c))}
         setActive={focus}
       />
     )
@@ -1120,7 +1148,7 @@ function Desk({
               </button>
               <button onClick={() => command('beside')}>
                 <PanelRightOpen />
-                Open alongside…<kbd>⇧{mod}O</kbd>
+                Open alongside…<kbd>{shiftMod}O</kbd>
               </button>
               {recents.length > 0 && (
                 <>
@@ -1231,6 +1259,18 @@ function Desk({
                 </>
               )}
               <hr />
+              {!book.web && (
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={suggest}
+                  title="Show references mentioned in the visible PDF text, without using ChatGPT"
+                  onClick={toggleSuggestions}
+                >
+                  <ScanLine />
+                  <span>Suggest references as I read</span>
+                  {suggest && <Check />}
+                </button>
+              )}
               {night && (
                 <button
                   role="menuitemcheckbox"
@@ -1295,7 +1335,7 @@ function Desk({
           onClick={() => command('help')}
         />
         <Icon
-          label={'Notes (⇧' + mod + 'N)'}
+          label={'Notes (' + shiftMod + 'N)'}
           icon={NotebookPen}
           onClick={() => command('notes')}
           className={show && nb.panel ? 'on' : ''}
@@ -1425,14 +1465,27 @@ function Desk({
             </div>
           )}
           <aside className="rail" aria-label="Alongside" data-writing={!!nb.panel} hidden={!show}>
+            {suggest && !nb.panel && !book.web && !!cards.length && (
+              <div className="kept-heading">
+                <Pin size={15} /> Your sidebar
+              </div>
+            )}
             {show && (
               <div
                 className="railcontent"
                 ref={stack.rail}
                 hidden={!!nb.panel && (nb.panel.mode !== 'edit' || nb.expanded || !cards.length)}
               >
-                {cards.map(card)}
+                {cards.map((c) => card(c))}
               </div>
+            )}
+            {visible && show && !nb.panel && !book.web && (
+              <Suggestions
+                {...{ book, pos, view, cards, dismissed }}
+                enabled={suggest}
+                toggle={toggleSuggestions}
+                render={card}
+              />
             )}
             <Notebook
               notebook={nb}

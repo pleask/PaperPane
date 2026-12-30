@@ -1,7 +1,5 @@
-import { desktopFiles } from './runtime-files.mjs'
+import { verifyBundle } from './verify-bundle.mjs'
 import assert from 'node:assert/strict'
-import { listPackage, extractFile } from '@electron/asar'
-import { verifyHelper } from './codex-runtime.mjs'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -12,7 +10,6 @@ import {
   mkdirSync,
   readdirSync,
   readlinkSync,
-  statSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
@@ -64,36 +61,7 @@ try {
     { encoding: 'utf8' },
   ).trim()
   assert.equal(aquaOnly, 'false', 'The packaged app must follow the macOS appearance')
-  const bin = join(contents, 'Helpers')
-  assert.deepEqual(readdirSync(bin).sort(), ['codex', 'codex-code-mode-host'])
-  for (const file of readdirSync(bin)) await verifyHelper(join(bin, file))
-  const res = join(contents, 'Resources')
-  for (const file of [
-    'codex-LICENSE.txt',
-    'codex-NOTICE.txt',
-    'Electron-LICENSE.txt',
-    'LICENSES.chromium.html',
-  ])
-    assert.ok(statSync(join(res, 'Licences', file)).size > 100)
-  const asar = join(res, 'app.asar')
-  const files = listPackage(asar)
-  for (const file of files) {
-    assert.match(file, /^\/(?:package\.json$|desktop(?:\/|$)|dist(?:\/|$))/)
-    assert.doesNotMatch(file, /\/\.|(?:auth|library)\.json|\.log$|\.env|\.pem|\.key$|\.sqlite|\.map$/i)
-  }
-  assert.deepEqual(
-    files.filter((f) => /\.pdf$/i.test(f)),
-    ['/dist/guide.pdf'],
-  )
-  assert.deepEqual(extractFile(asar, 'dist/guide.pdf'), readFileSync('public/guide.pdf'))
-  assert.equal(JSON.parse(extractFile(asar, 'package.json')).version, version)
-  assert.deepEqual(
-    files.filter((f) => f.startsWith('/desktop/')).sort(),
-    desktopFiles.map((f) => '/desktop/' + f).sort(),
-  )
-  for (const item of desktopFiles)
-    assert.deepEqual(extractFile(asar, 'desktop/' + item), readFileSync('desktop/' + item))
-  assert.ok(!readFileSync(asar).includes(Buffer.from(process.cwd())))
+  await verifyBundle(join(contents, 'Resources'), join(contents, 'Helpers'), version)
   // A new profile, no package managers or developer binaries on PATH, no
   // inherited API keys. The sign-in URL goes to an in-process test handler.
   run(join(contents, 'MacOS', 'PaperPane'), ['--self-test', '--test-account'], {

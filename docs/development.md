@@ -4,7 +4,7 @@ For the ready-to-use Mac app, [download the disk image](https://github.com/pleas
 
 ## Run the app
 
-Use Node.js 24 or later with npm on macOS. This checkout is for the Apple silicon build.
+Use Node.js 24 or later with npm on Linux or macOS. Run Electron as a regular desktop user. The Linux app requires a graphical session, the usual Chromium system libraries and a working Chromium sandbox. If your desktop restricts unprivileged user namespaces, use the .deb package with its sandbox helper.
 
 ```sh
 git clone https://github.com/pleask/PaperPane.git
@@ -16,7 +16,7 @@ npm start
 
 The renderer is in `src/`. The Electron main process, document loading, citation downloads and ChatGPT integration are in `desktop/`. The four-page interactive guide uses invented data. Regenerate it with `npm run sample` after changing `tools/sample.mjs`.
 
-The development app can use an existing Codex CLI login for live AI requests. To try the same sign-in flow as a recipient, use the packaged build described below. It has its own login and ignores environment API keys.
+The development app can use an existing Codex CLI login for live AI requests. To try the same sign-in flow as a recipient, use the packaged build described below. It has its own login and ignores environment API keys. The helper uses standard HTTP and HTTPS proxy settings, including `NO_PROXY`, in either uppercase or lowercase. Keep proxy credentials out of the repository.
 
 ## Test a change
 
@@ -30,13 +30,42 @@ npm run test:theme
 npm run test:native
 ```
 
+On a Linux machine without a desktop session, use a virtual display such as `xvfb-run -a npm run test:native` for Electron tests.
+
 The UI tests intercept network requests and use test data. The selection tests cover local explanations, linked papers, verified web excerpts, cancellation, privacy preferences and follow-ups on pinned sources. The theme suite checks contrast in light and dark appearances. The reader tests also compare figure colours before and after a live theme change. The native suite runs in hidden Electron windows with temporary reading state. It tests a mix of PDF and HTML tabs, independent sidebars, document updates and annotated snapshots. The snapshot test also checks that a saved page cannot contact a local server.
+
+For suggested references, `src/Viewer.tsx` measures the visible part of each PDF page. `src/suggestions.ts` ranks links in these bounds, including the unambiguous numbered references recovered in `src/anchors.ts`. After scrolling pauses, `src/Suggestions.tsx` displays up to three previews in a separate scroll area. Only **Keep** transfers a preview into the saved stack used by Ask. Run `node tests/suggestions-ui.mjs` after building to exercise the guide, a PDF without links, switching tabs and the offline controls.
 
 `desktop/snapshot.cjs` parses a saved webpage offline in an isolated Electron session. The renderer receives an allowlisted tree of text, markup and embedded images. `src/webDocument.ts` indexes logical paragraphs and `src/webGeometry.ts` locates selections and highlights after reflow. `src/documentTabs.tsx` manages tab order and keeps only the active workspace attached to the window.
 
 Screenshots and local build files belong under `work/`. To try a real download of the paper cited in the guide, run `TEST_ARXIV=1 npm run test:native`.
 
 Two optional tests use a developer’s ChatGPT plan. `npm run test:terra` searches for a public paper. `npm run test:definitions` times explanations for highlights in the guide after a build.
+
+## Build a Debian package
+
+On a Debian or Ubuntu desktop, install `curl`, `tar`, `dpkg`, `coreutils` and `desktop-file-utils`. Run these commands after `npm ci`. Build on a machine matching the intended CPU architecture. The build targets x86-64 (`amd64`) and ARM64 (`arm64`).
+
+```sh
+npm run package
+npm run test:deb
+```
+
+The build pins the Electron download and verifies both the official Codex archive and the two bundled executable digests. It stages the app in `/opt/PaperPane` and adds a `paperpane` command, icon and **Open With** entry for PDF and HTML files. The package marks Chromium’s sandbox helper as root-owned with mode 4755. Build without elevated privileges and install only a package from a trusted source.
+
+The test checks the checksum, unpacks the .deb in a temporary directory, validates the desktop entry, file permissions, licences, application files and helper binaries, and launches the unpacked reader using Playwright. It verifies the guide in both themes and starts and cancels a ChatGPT sign-in in an isolated profile. No system installation or ChatGPT account is needed for the test.
+
+To check the two apps together, also run `npm run package` in a sibling `../PaperLedge` checkout, then run `npm run test:linux-pair` in PaperPane. Set `PAPERLEDGE` to use a different checkout. This optional test opens both packaged apps with a temporary home. It verifies signed-out suggestions, PDF and snapshot opening, tab reuse and a shared note. Use a virtual display for automated runs.
+
+To install a verified x86-64 build from this checkout, run the following from the repository root. Replace the filename for a different version or architecture.
+
+```sh
+cd release/0.8.1
+sha256sum -c paperpane_0.8.1_amd64.deb.sha256
+sudo apt install ./paperpane_0.8.1_amd64.deb
+```
+
+Open documents with `paperpane -- document.pdf page.html`. Subsequent invocations reuse the running reader. Linux uses `$XDG_CONFIG_HOME/PaperPane` (normally `~/.config/PaperPane`) for local data.
 
 ## Build a disk image
 
@@ -56,4 +85,4 @@ The disk image and SHA-256 checksum are in `release/<version>/`. The build uses 
 
 ## Before sharing a build
 
-Keep the source checkout free of personal PDFs, local data and credentials. Upload the disk image and its checksum to the same GitHub release. Update both download links in the README and check that the installer they point to matches the version you tested. Keep the embedded demo in place. Never include the Application Support directory, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.
+Keep the source checkout free of personal PDFs, local data and credentials. Upload the installer and its checksum to the same GitHub release. Check that any download links in the README match the version you tested. Keep the embedded demo in place. Never include the PaperPane profile, your Codex home or the test profiles. Before reporting a bug, check that example files and screenshots are safe to share.

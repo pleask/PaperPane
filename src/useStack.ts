@@ -245,9 +245,12 @@ export function useStack(
       card.excerpt = q
       if (card.lookup) card.lookup = { ...card.lookup, request }
     }
+    keep(card)
+    if (!existing && fresh.lookup) void fetchCitation(fresh, request)
+  }
+  function keep(card: Card) {
     update((items) => raise(items, card))
     top()
-    if (!existing && fresh.lookup) void fetchCitation(fresh, request)
   }
   function origin(card: Card): CitationRequest | undefined {
     if (card.lookup) return card.lookup.request
@@ -286,6 +289,7 @@ export function useStack(
     serializable,
     record,
     add,
+    keep,
     remove,
     fold,
     stop,

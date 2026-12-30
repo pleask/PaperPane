@@ -7,7 +7,7 @@ import { clamp, type Place, type Rect } from './core.ts'
 import type { Paper } from './paper.ts'
 import './clip.css'
 
-type Props = { book: Paper; to: Place; excerpt: string }
+type Props = { book: Paper; to: Place; excerpt: string; preview?: boolean }
 type Crop = { page: PDFPageProxy; box: Rect; aspect: number; paper?: Paper }
 
 function cropOf(page: PDFPageProxy, box: Rect, paper?: Paper): Crop {
@@ -18,7 +18,7 @@ function cropOf(page: PDFPageProxy, box: Rect, paper?: Paper): Crop {
   return { page, box, aspect, paper }
 }
 
-export function ClipView({ book, to, excerpt }: Props) {
+export function ClipView({ book, to, excerpt, preview }: Props) {
   // Search hits carry the matched words in snippet. Their excerpt can be the original query.
   const text = 'snippet' in to && typeof to.snippet === 'string' ? to.snippet : excerpt
   return (
@@ -30,6 +30,7 @@ export function ClipView({ book, to, excerpt }: Props) {
           key={[book.id, to.page, to.key, to.kind, to.x, to.y, JSON.stringify(to.regions)].join('/')}
           book={book}
           to={to}
+          preview={preview}
         />
       )}
     </div>
@@ -124,7 +125,12 @@ function RegionPreview({ book, to, bounds }: PreviewProps) {
   )
 }
 
-function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { previewScale?: number }) {
+function Picture({
+  book,
+  to,
+  preview,
+  previewScale,
+}: Pick<Props, 'book' | 'to' | 'preview'> & { previewScale?: number }) {
   const [crops, setCrops] = useState<Crop[]>([])
   const [failed, setFailed] = useState(false)
   // The parent may recreate the printed label on every scroll. The component key
@@ -153,7 +159,9 @@ function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { prev
       if (!live || book.stopped) return
       const first = cropOf(page, box, to.kind === 'figure' ? undefined : book)
       setFailed(false)
-      if (to.kind !== 'table') return setCrops([first])
+      // Automatic suggestions only need the first page. Wait for Keep
+      // before looking up and rendering a potentially long continuation.
+      if (preview || to.kind !== 'table') return setCrops([first])
       // Show the first page while checking for continuation marks on subsequent pages.
       setCrops((previous) => (previous.length ? previous : [first]))
       const more = await clipContinuations(book, to, box)
@@ -169,10 +177,10 @@ function Picture({ book, to, previewScale }: Pick<Props, 'book' | 'to'> & { prev
     return () => {
       live = false
     }
-  }, [book, indexed, book.ready])
+  }, [book, indexed, book.ready, preview])
   if (!crops.length)
     return (
-      <div className="clip-status" role="status">
+      <div className="clip-status" role={preview ? undefined : 'status'}>
         {failed ? 'Couldn’t display this ' + to.kind + '.' : 'Loading…'}
       </div>
     )

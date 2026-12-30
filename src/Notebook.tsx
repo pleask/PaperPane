@@ -36,7 +36,7 @@ import {
 } from './notes.ts'
 import type { Paper } from './paper.ts'
 import { Icon } from './widgets.tsx'
-import { mod, native, save, stored } from './platform.ts'
+import { device, mod, native, save, stored } from './platform.ts'
 import { attribution, folderId, folderItems } from './folderNotes.ts'
 import { eraseNote, retryNotes, saveNote, useNotes, folderStatus, retryFolder } from './noteStore.ts'
 import { NoteField, NoteText } from './NoteText.tsx'
@@ -386,7 +386,7 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
   )
   const problem = pending ? (
     <div className="note-error" role="alert">
-      Couldn’t update the shared file. Your edit is pending on this Mac.{' '}
+      Couldn’t update the shared file. Your edit is pending on this {device}.{' '}
       <button onClick={() => retryFolder(pending)}>Retry</button>
     </div>
   ) : book.folder?.skipped ? (
@@ -461,13 +461,13 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
           <h3>Where should notes in {panel.source.folder?.label} go?</h3>
           <p>
             Saving beside the document lets everyone with folder access read your new notes and
-            highlights in PaperPane and PaperLedge. Existing private notes stay on this Mac.
+            highlights in PaperPane and PaperLedge. Existing private notes stay on this {device}.
           </p>
           <button className="primary" onClick={() => nb.preference(panel.source, true)}>
             Save beside each document
           </button>
           <button className="tlink" onClick={() => nb.preference(panel.source, false)}>
-            Keep on this Mac
+            Keep on this {device}
           </button>
           <p>You can change this choice in Notes.</p>
         </div>
@@ -587,7 +587,7 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
           <span className="note-save">
             {note.origin?.kind === 'folder' && !state.error
               ? folderStatus(note) === 'failed'
-                ? 'On this Mac only'
+                ? `On this ${device} only`
                 : folderStatus(note) === 'saving'
                   ? 'Saving…'
                   : exists
@@ -598,10 +598,10 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
                 : state.saving
                   ? 'Saving…'
                   : exists
-                    ? 'Saved on this Mac'
+                    ? `Saved on this ${device}`
                     : note.quote
                       ? 'Done saves the highlight'
-                      : 'Private to this Mac'}
+                      : `Private to this ${device}`}
           </span>
         </div>
       </section>
@@ -851,7 +851,7 @@ export function Notebook({ book, notebook: nb, blank, reveal, tell, shared }: Pa
               ? 'Deleted notes stay here until you remove them.'
               : book.folder?.writable && stored(keyFor(book), false)
                 ? 'Visible to folder readers'
-                : 'Private to this Mac'}
+                : `Private to this ${device}`}
           </span>
         )}
         <span className="note-space" />

@@ -24,6 +24,7 @@ import { directPaper } from './references.ts'
 import { Paper } from './paper.ts'
 import { AlertCircle } from 'lucide-react'
 import { regionQuote } from './cardEvidence.ts'
+import type { PageView } from './suggestions.ts'
 import { MarginSelect } from './MarginSelect.tsx'
 
 export type Anchor = Pos & { span: number }
@@ -41,6 +42,7 @@ export type Selected = {
 export type ViewHandle = {
   jump: (to: Pos) => void
   current: () => Anchor
+  pagesInView?: () => PageView[]
   select: (point: DOMRect, text: string, page: number) => Selected | undefined
 }
 type Events = {
@@ -520,7 +522,24 @@ function PdfViewer(props: ViewerProps) {
     }
     events.current.select(data)
   }
-  useImperativeHandle(ref, () => ({ jump, current: measure, select: selection }))
+  function pagesInView() {
+    const s = scroll.current
+    const views: PageView[] = []
+    if (!s?.isConnected || !s.clientWidth || !s.clientHeight || !width) return views
+    for (let n = range[0]; n <= range[1] && n < pages.length; n++) {
+      const { top, height } = pages[n]
+      if (top + height <= s.scrollTop || top >= s.scrollTop + s.clientHeight) continue
+      views.push({
+        page: n,
+        x: s.scrollLeft / width,
+        y: (s.scrollTop - top) / height,
+        w: s.clientWidth / width,
+        h: s.clientHeight / height,
+      })
+    }
+    return views
+  }
+  useImperativeHandle(ref, () => ({ jump, current: measure, select: selection, pagesInView }))
   const state = { width: boxW, height: total, margin: '0 auto', position: 'relative' } as CSSProperties
   return (
     <div

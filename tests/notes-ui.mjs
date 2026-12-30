@@ -10,7 +10,10 @@ const editor = page.locator('.note-editor')
 const button = (name) => page.getByRole('button', { name, exact: true }).first()
 const done = () => button('Done').click()
 const list = () => page.keyboard.press('Control+Shift+n')
-const saved = () => editor.getByText('Saved on this Mac').waitFor()
+const saved = () =>
+  editor
+    .getByText(process.platform === 'darwin' ? 'Saved on this Mac' : 'Saved on this computer')
+    .waitFor()
 const count = async (n) =>
   await page.waitForFunction((n) => document.querySelectorAll('.note-result').length === n, n)
 async function mark(text, number = 1) {

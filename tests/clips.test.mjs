@@ -44,6 +44,60 @@ test('both an artwork anchor and a caption anchor keep the whole figure and both
   }
 })
 
+test('a large printed heading just above a chart stays out of the preview', () => {
+  const rows = [
+    line('A closer look at accuracy', 0.133, 0.098, 0.5, 0.036),
+    line('Figure 1. Accuracy on the same questions.', 0.484, 0.098, 0.5, 0.018),
+  ]
+  const box = clipGeometry(
+    rows,
+    named('figure.1', 0, 0.2),
+    mask(rows, line('', 0.209, 0.098, 0.8, 0.257)),
+  )
+  assert.ok(box.y > 0.169 && box.y < 0.209)
+  assert.ok(ends(box) > 0.5)
+})
+
+test('a diagram separated by white space keeps its title and caption instead of the next paragraph', () => {
+  const rows = [
+    line('First comparison', 0.09, 0.23, 0.18, 0.011),
+    line('Second comparison', 0.09, 0.59, 0.18, 0.011),
+    line('Figure 2: Two different methods for comparing the results', 0.346, 0.176, 0.65, 0.013),
+    line('of this experiment.', 0.36, 0.176, 0.23, 0.013),
+    line('This is the next paragraph that continues after the figure.', 0.401, 0.176, 0.65, 0.013),
+    line('It belongs with the rest of the text.', 0.415, 0.176, 0.3, 0.013),
+  ]
+  const ink = mask(rows, line('', 0.105, 0.286, 0.48, 0.183), line('', 0.291, 0.59, 0.12, 0.01))
+  const box = clipGeometry(rows, named('figure.2', 0, 0.346), ink)
+  assert.ok(box.y < 0.09 && box.y > 0.06)
+  assert.ok(ends(box) > 0.373 && ends(box) < 0.401)
+  assert.ok(box.x < 0.176 && right(box) > 0.826)
+})
+
+test('stacked panels include a multi-series legend near the page edge and exclude surrounding prose', () => {
+  const rows = [
+    line('First series k=1, second series k=2, third series k=3', 0.063, 0.25, 0.5, 0.01),
+    line('Another series k=4, new series k=5, last series k=6', 0.077, 0.25, 0.5, 0.01),
+    line('(a) First result', 0.269, 0.16, 0.18, 0.01),
+    line('Figure 1. Two rows of results.', 0.289, 0.08, 0.7, 0.011),
+    line('This paragraph is separate from the figure that follows.', 0.343, 0.08, 0.83, 0.013),
+    line('Another line overlaps in the rendered image.', 0.355, 0.08, 0.83, 0.013),
+    line('Figure 2. A separate chart.', 0.524, 0.08, 0.7, 0.011),
+  ]
+  const ink = mask(
+    rows,
+    line('', 0.092, 0.095, 0.79, 0.089),
+    line('', 0.19, 0.095, 0.79, 0.071),
+    line('', 0.38, 0.095, 0.79, 0.112),
+  )
+  for (const y of [0.289, 0.083]) {
+    const upper = clipGeometry(rows, named('figure.1', 0, y), ink)
+    assert.ok(upper.y < 0.063 && ends(upper) < 0.343)
+  }
+  const lower = clipGeometry(rows, named('figure.2', 0, 0.524), ink)
+  assert.ok(lower.y >= 0.368 && lower.y < 0.38)
+})
+
 test('a printed table number overrides an unrelated TeX caption counter', () => {
   const rows = [
     line('Table 6: Performance by model.', 0.23),

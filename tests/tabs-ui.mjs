@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { _electron as electron } from 'playwright'
 
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 const folder = await mkdtemp(join(tmpdir(), 'paperpane-tab-test-'))
 const pdf = join(folder, 'first.pdf')
 const paper2 = join(folder, 'second.pdf')
@@ -54,7 +55,10 @@ try {
       action.click()
     }, name)
   const open = (file) =>
-    instance.evaluate(({ app }, f) => app.emit('open-file', { preventDefault() {} }, f), file)
+    instance.evaluate(({ app }, f) => {
+      if (process.platform === 'linux') app.emit('second-instance', {}, [], '', { files: [f] })
+      else app.emit('open-file', { preventDefault() {} }, f)
+    }, file)
   const picker = (paths) =>
     instance.evaluate(({ dialog }, paths) => {
       dialog.showOpenDialog = async (_window, opts) => {
@@ -106,7 +110,7 @@ try {
   assert.equal(await editor.count(), 0)
   assert.equal(await ask.inputValue(), 'This question belongs to the webpage')
   assert.ok(Math.abs((await pos()) - webY) < 3, 'Restored HTML scroll')
-  await page.keyboard.press('Meta+1')
+  await page.keyboard.press(mod + '+1')
   await shown('First paper')
   assert.equal(await editor.inputValue(), 'The note stays with this paper.')
   assert.deepEqual(await editor.evaluate((el) => [el.selectionStart, el.selectionEnd]), [4, 8])
@@ -163,7 +167,7 @@ try {
   await command('Close tab')
   await shown('Second paper')
   await size(2)
-  await page.keyboard.press('Meta+Shift+t')
+  await page.keyboard.press(mod + '+Shift+t')
   await shown('A web article')
   await size(3)
   await active.press('Home')
@@ -175,7 +179,7 @@ try {
   await size(2)
   await shown('A web article')
   console.log(
-    'File picker, Finder reuse, cancel, failed opens, keyboard navigation, close and reopen passed.',
+    'File picker, file manager reuse, cancel, failed opens, keyboard navigation, close and reopen passed.',
   )
 
   await savePDF(pdf, 'First paper updated')
@@ -202,7 +206,7 @@ try {
   )
   await writeFile(web, body('New saved title'))
   await shown('New saved title')
-  await page.keyboard.press('Meta+w')
+  await page.keyboard.press(mod + '+w')
   await shown('First paper updated')
   await size(1)
   await command('Reopen closed tab')

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { clamp, find, shorten, loc, type Kind, type Place } from './core.ts'
 import type { Paper } from './paper.ts'
-import { mod, native } from './platform.ts'
+import { mod, native, shiftMod } from './platform.ts'
 export function Icon({
   icon: Glyph,
   label,
@@ -191,6 +191,11 @@ export function Help({ close }: { close: () => void }) {
         Click a figure, table or equation in the sidebar to enlarge it. Click the page number at the top
         right to open that page in the main pane.
       </p>
+      <p>
+        Turn on <strong>Suggest references</strong> in the PDF sidebar to preview figures, tables and
+        equations mentioned on screen. Suggestions work offline. Choose <strong>Keep</strong> to add an
+        item to your sidebar, or × to dismiss it for this tab.
+      </p>
       {native && (
         <>
           <p>
@@ -221,24 +226,24 @@ export function Help({ close }: { close: () => void }) {
       )}
       <p>
         Select a passage to highlight it or write a note. Use the notebook icon to search your notes,
-        follow a page number back to its source or export a copy. When your Mac goes dark, the document
-        menu lets you keep the original PDF colours.
+        follow a page number back to its source or export a copy. In dark mode, the document menu lets
+        you keep the original PDF colours.
       </p>
       <div className="keylist">
         {[
           [mod + 'O / ' + mod + 'T', 'Open documents in new tabs'],
           [mod + 'W', 'Close the current tab'],
-          ['⇧' + mod + 'T', 'Reopen a closed tab'],
+          [shiftMod + 'T', 'Reopen a closed tab'],
           ['Ctrl+Tab', 'Next tab (add Shift for previous)'],
           [mod + '1–9', 'Switch tabs (9 selects the last)'],
-          ['⇧' + mod + 'O', 'Open a document alongside'],
+          [shiftMod + 'O', 'Open a document alongside'],
           [mod + 'F', 'Find text'],
           [mod + 'N', 'Note on selection or current page'],
-          ['⇧' + mod + 'N', 'Show notes'],
-          ['⇧' + mod + 'H', 'Highlight in Notes'],
+          [shiftMod + 'N', 'Show notes'],
+          [shiftMod + 'H', 'Highlight in Notes'],
           ...(native ? [[mod + 'K', 'Ask about this paper']] : []),
           [mod + 'G', 'Go to a page'],
-          ['⇧' + mod + 'L', 'Show contents, figures and tables'],
+          [shiftMod + 'L', 'Show contents, figures and tables'],
           [mod + '\\', 'Show or hide the sidebar'],
           [mod + '+ / −', 'Zoom in or out'],
           [mod + '0', 'Fit width'],

@@ -109,10 +109,13 @@ export async function fromFile(file: File): Promise<Source> {
 }
 export function explain(e: unknown) {
   const err = errText(e)
-  if (err.includes('ENOENT')) return 'That document moved or is unavailable. Open it again from Finder.'
+  if (err.includes('ENOENT'))
+    return 'That document moved or is unavailable. Open it again from your computer.'
   if (err.includes('EPERM') || err.includes('EACCES'))
-    return 'PaperPane can’t read this document. Try opening it from Finder.'
+    return 'PaperPane can’t read this document. Check the file permissions and try again.'
   return err
 }
 export const platformMac = native?.mac || /Mac/.test(navigator.platform)
 export const mod = platformMac ? '⌘' : 'Ctrl+'
+export const shiftMod = platformMac ? '⇧⌘' : 'Ctrl+Shift+'
+export const device = platformMac ? 'Mac' : 'computer'

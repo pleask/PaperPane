@@ -13,7 +13,7 @@ function modelInfo(id) {
   return choice
 }
 
-// Each app owns its preference. It stays on this Mac, outside any shared library.
+// Each app owns its preference. It stays on this computer, outside any shared library.
 function modelPreference(home) {
   const file = path.join(home, 'assistant-model.json')
   let selected = defaultModel
@@ -30,7 +30,7 @@ function modelPreference(home) {
       fs.writeFileSync(file + '.tmp', JSON.stringify({ model }) + '\n', { mode: 0o600 })
       fs.renameSync(file + '.tmp', file)
     } catch {
-      throw Error('Couldn’t save the model. Check that your Mac has space and try again.')
+      throw Error('Couldn’t save the model. Check that your computer has space and try again.')
     }
     selected = model
     return selected

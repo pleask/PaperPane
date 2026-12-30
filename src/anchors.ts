@@ -44,6 +44,73 @@ function equations(places: Place[], sheets: Sheet[]) {
   return targets
 }
 
+// Require a caption delimiter and an unambiguous printed identifier. A
+// destination like figure.caption.7 might actually point to "Figure 3".
+const identifier = String.raw`(?:(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?|[IVXLCDM]+|[A-Z])\b(?!\.\d)`
+const caption = new RegExp(
+  String.raw`^(Figure|Fig\.|Table|Tab\.|Appendix|Section)\s+(${identifier})(?=[:.](?:\s|$)|\s+[—–]|$)`,
+  'i',
+)
+const mention = new RegExp(
+  String.raw`\b(fig(?:ure)?s?|tab(?:le)?s?|appendix|appendices|sec(?:tion)?s?)\.?\s+\(?(${identifier})`,
+  'gi',
+)
+const following = new RegExp(String.raw`\s*(?:,(?:\s*and\b)?|and\b|or\b|[-–−])\s*(${identifier})`, 'iy')
+const keyOf = (word: string, id: string) => word.slice(0, 2).toLowerCase() + ':' + id.toUpperCase()
+function captions(places: Place[], sheets: Sheet[]) {
+  const targets = new Map<string, Place | null>()
+  for (const to of places) {
+    if (!['figure', 'table', 'section', 'appendix'].includes(to.kind)) continue
+    const id = /^(?:Figure|Table) (\S+)$/i.exec(to.label)?.[1] ?? to.key?.split('.').slice(1).join('.')
+    if (!id) continue
+    const key = keyOf(to.kind, id)
+    if (targets.get(key) !== to) targets.set(key, targets.has(key) ? null : to)
+  }
+  const inferred = new Map<string, Place | null>()
+  for (const [page, sheet] of sheets.entries()) {
+    for (const r of sheet.rows) {
+      const m = caption.exec(r.text)
+      if (!m) continue
+      const key = keyOf(m[1], m[2])
+      if (targets.has(key)) continue
+      const to = named(m[1].toLowerCase().replace('.', '') + '.' + m[2], page, r.y)
+      to.x = r.x
+      to.detail = shorten(r.text, 164)
+      inferred.set(key, inferred.has(key) ? null : to)
+    }
+  }
+  for (const [key, to] of inferred) {
+    targets.set(key, to)
+    if (to) places.push(to)
+  }
+  return targets
+}
+
+function linkMentions(targets: Map<string, Place | null>, page: number, sheet: Sheet, row: Row) {
+  for (const m of row.text.matchAll(mention)) {
+    const word = m[1]
+    function add(id: string, start: number, end: number) {
+      let to = targets.get(keyOf(word, id))
+      // A subfigure reference such as Fig. 2a can point to the whole
+      // figure, but never override a separate (or ambiguous) 2a caption.
+      if (to === undefined && /^fig/i.test(word) && /\d[a-z]$/i.test(id))
+        to = targets.get(keyOf(word, id.slice(0, -1)))
+      if (!to || (to.page === page && Math.abs(to.y - row.y) < 0.025)) return
+      link(sheet, row, to, start, end)
+    }
+    const end = m.index + m[0].length
+    add(m[2], m.index, end)
+    // Only continue a plural reference. "In Figure 1, 2 participants ..."
+    // does not refer to a second figure.
+    if (!/s$/i.test(word)) continue
+    following.lastIndex = end
+    let another
+    while ((another = following.exec(row.text))) {
+      add(another[1], following.lastIndex - another[1].length, following.lastIndex)
+    }
+  }
+}
+
 const heading =
   /^(?:(?:\d+|[IVX]+)\.?\s+)?(?:references(?: cited)?|bibliography|works cited|literature cited):?$/i
 const entry = /^(?:\[\s*([1-9]\d{0,2})\s*\]|([1-9]\d{0,2})\.(?=\s|$))\s*/
@@ -169,7 +236,8 @@ const citation =
 export function recoverAnchors(places: Place[], sheets: Sheet[]): void {
   const eqs = equations(places, sheets)
   const refs = bibliography(places, sheets)
-  for (const s of sheets) {
+  const labels = captions(places, sheets)
+  for (const [page, s] of sheets.entries()) {
     // Some PDF generators encode an internal link with the raw destination
     // array. Reuse a unique matching place so it gets the same metadata.
     for (const l of s.links) {
@@ -181,9 +249,14 @@ export function recoverAnchors(places: Place[], sheets: Sheet[]): void {
           Math.abs(p.y - t.y) < 0.001 &&
           (p.x === undefined || t.x === undefined || Math.abs(p.x - t.x) < 0.001),
       )
-      if (matches.length === 1 && ['equation', 'citation'].includes(matches[0].kind)) l.to = matches[0]
+      if (
+        matches.length === 1 &&
+        ['equation', 'citation', 'figure', 'table', 'section', 'appendix'].includes(matches[0].kind)
+      )
+        l.to = matches[0]
     }
     for (const r of s.rows) {
+      if (labels.size && !refs.excluded.has(r)) linkMentions(labels, page, s, r)
       for (const m of r.text.matchAll(equation)) {
         const offset = m.index + m[0].length - m[2].length
         for (const v of m[2].matchAll(item)) {

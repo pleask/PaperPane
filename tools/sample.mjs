@@ -108,7 +108,7 @@ para(
 )
 para(
   400,
-  'Alongside starts empty. Each link adds a new item at the top, so the table now sits above the chart. Both show just the image and its caption. Click either image to enlarge it.',
+  'Alongside starts empty. Turn on “Suggest references” to preview items as you read. Click a link or choose “Keep” to add an item at the top. Click an image to enlarge it.',
 )
 para(
   333,
