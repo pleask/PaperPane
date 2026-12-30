@@ -20,9 +20,9 @@ import { displayPaper, useDarkPaper } from './appearance.ts'
 import { NoteLayer, usePageNotes } from './NoteLayer.tsx'
 import { ClipPreview } from './ClipView.tsx'
 import { clipBounds, clipLabel } from './clips.ts'
-import { directPaper } from './references.ts'
+import { citationPreview, directPaper } from './references.ts'
 import { Paper } from './paper.ts'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, BookOpen, PanelRightOpen } from 'lucide-react'
 import { regionQuote } from './cardEvidence.ts'
 import type { PageView } from './suggestions.ts'
 import { MarginSelect } from './MarginSelect.tsx'
@@ -616,20 +616,62 @@ export function Peek({ data }: { data: Hover }) {
   if (data.book.web) return <WebPeek data={data} />
   if (['footnote', 'figure', 'table', 'equation'].includes(data.to.kind))
     return <ClipPreview key={data.book.id + '/' + loc(data.to)} {...data} />
+  if (data.to.kind === 'citation' && (data.to.detail || data.to.paperTitle))
+    return <CitationPeek {...data} />
   return <PagePeek data={data} />
 }
+
+function peekFrame(bounds: DOMRect) {
+  const width = Math.min(440, window.innerWidth - 36)
+  const left = clamp(bounds.left + (bounds.width - width) / 2, 14, window.innerWidth - width - 14)
+  return { width, left }
+}
+
+function CitationPeek({ to, bounds }: Hover) {
+  const { label, title, authors, venue, source, text } = citationPreview(to)
+  const below = window.innerHeight - bounds.bottom
+  const position =
+    bounds.top > below ? { bottom: window.innerHeight - bounds.top + 10 } : { top: bounds.bottom + 10 }
+  // Keep compound words and individual names together when wrapping the preview.
+  const byline = authors
+    ?.split(', ')
+    .map((name) => name.replaceAll(' ', '\u00a0'))
+    .join(', ')
+  return (
+    <aside
+      className="peek citation-peek"
+      role="tooltip"
+      style={{ ...peekFrame(bounds), ...position, maxHeight: Math.max(bounds.top, below) - 20 }}
+    >
+      <header>
+        <BookOpen size={15} aria-hidden="true" />
+        <strong>{label}</strong>
+      </header>
+      {title && <cite dir="auto">{title.replaceAll('-', '\u2011')}</cite>}
+      {(byline || text) && <p dir="auto">{byline || text}</p>}
+      <div>
+        <small>
+          {venue && source && <bdi>{venue}</bdi>}
+          {source ? <bdi>{source}</bdi> : venue || 'Reference on p. ' + (to.page + 1)}
+        </small>
+        <span>
+          <PanelRightOpen size={14} aria-hidden="true" />
+          Click to read
+        </span>
+      </div>
+    </aside>
+  )
+}
+
 function PagePeek({ data }: { data: Hover }) {
   const { to, book, bounds } = data
   const el = useRef<HTMLCanvasElement>(null)
   const dark = useDarkPaper()
-  const w = Math.min(440, window.innerWidth - 36),
-    h = 248
-  const entry = to.kind === 'citation' && to.detail
-  const left = clamp(bounds.left + bounds.width / 2 - w / 2, 14, window.innerWidth - w - 14)
+  const { width: w, left } = peekFrame(bounds)
+  const h = 248
   const above = bounds.bottom + h + 16 >= window.innerHeight
   const top = above ? Math.max(8, bounds.top - h - 10) : bounds.bottom + 10
   useEffect(() => {
-    if (entry) return
     let stopped = false,
       task: RenderTask | undefined
     async function render() {
@@ -675,24 +717,7 @@ function PagePeek({ data }: { data: Hover }) {
       stopped = true
       task?.cancel()
     }
-  }, [book, to, w, entry, dark])
-  if (entry)
-    return (
-      <aside
-        className="peek citation-peek"
-        style={{
-          left,
-          width: w,
-          ...(above ? { bottom: window.innerHeight - bounds.top + 10 } : { top }),
-        }}
-      >
-        <div>
-          <strong>{to.label}</strong>
-          <span>Click to read the cited paper</span>
-        </div>
-        <p>{entry}</p>
-      </aside>
-    )
+  }, [book, to, w, dark])
   return (
     <aside className="peek" style={{ top, left, width: w, height: h }}>
       <div>

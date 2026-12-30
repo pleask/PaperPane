@@ -314,9 +314,10 @@ function compactAuthors(text: string) {
   const first = text.split(',', 1)[0]
   return authorList(first) ? first + ' et al. ' + text.slice(boundary.index + boundary[0].length) : text
 }
+const referenceNumber = /^\s*(?:\[\s*\d+\s*\]|\d+\.)\s*/
 function parseEntry(entry: string) {
   const text = entry
-    .replace(/^\s*(?:\[\s*\d+\s*\]|\d+\.)\s*/, '')
+    .replace(referenceNumber, '')
     .trim()
     .slice(0, 2400)
     .replace(
@@ -392,6 +393,41 @@ function parseEntry(entry: string) {
 export function titleSuggestion(entry: string) {
   return parseEntry(entry)?.title ?? ''
 }
+
+// Keep the printed entry intact for matching and lookup. Only split a preview
+// around a title that the bibliography index actually identified.
+export function citationPreview(t: Place) {
+  const entry = t.detail ?? ''
+  const title = t.paperTitle
+  const source = t.arxiv ? 'arXiv:' + t.arxiv : t.doi ? 'DOI ' + t.doi : t.publication?.site
+  const identifiers =
+    /\b(?:(?:arxiv\s+preprint\s+)?arxiv\s*[:.]\s*\d|(?:arxiv|corr),\s*abs\/\d|(?:doi:?\s*)?10\.\d{4,9}\/|(?:url:?\s*)?https?:\/\/)/i
+  if (!title) {
+    const text = source && entry.split(identifiers, 1)[0].trim()
+    return text ? { label: t.label, text, source } : { label: t.label, text: entry }
+  }
+
+  const year = citationYear(entry.replace(title, ''))
+  const label = year && !t.label.includes(year) ? t.label + ' · ' + year : t.label
+  const at = entry.indexOf(title)
+  if (at < 0) return { label, title, source }
+
+  // Keep the period on initials and abbreviations, but not the separator
+  // between the byline and the title.
+  const authors = entry
+    .slice(0, at)
+    .replace(referenceNumber, '')
+    .replace(/[\s,"“]+$/, '')
+    .replace(/\s+\(?(?:19|20)\d\d[a-z]?\)?[.:]?$/i, '')
+    .replace(/(?<!\b(?:\p{Lu}|et al|Jr|Sr))\.$/u, '')
+  const venue = entry
+    .slice(at + title.length)
+    .split(identifiers, 1)[0]
+    .replace(/^[\s.,;”"]+|[\s.,;]+$/g, '')
+    .replace(/(?:^|[, .]+)\(?(?:19|20)\d\d[a-z]?\)?$/i, '')
+  return { label, title, authors, venue, source }
+}
+
 // Conference abbreviations and preprint venues in author–year bibliographies
 // carry the same evidence as the full venue name. Require the abbreviation
 // in the publication details, never in the proposed title itself.
