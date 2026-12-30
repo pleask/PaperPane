@@ -8,6 +8,7 @@ import { arxivMatch, fetchSource, lookupTitle, resolvePaper, resolveTitle } from
 import { named } from '../src/core.ts'
 import {
   citationMatch,
+  citationPreview,
   directPaper,
   identifyCitations,
   localTitleMatch,
@@ -371,6 +372,41 @@ function entry(...lines) {
   identifyCitations([ref], [page(lines.map((text, i) => row(text, 0.1 + i * 0.022)))])
   return ref
 }
+
+test('citation previews show one identifier when the preprint, DOI and URL refer to the same paper', () => {
+  const authors =
+    'Tobia Poppi, Silvia Cappelletti, Sara Sarto, Florian Schiffers, Garin Kessler, Marcella Cornia, Lorenzo Baraldi, and Rita Cucchiara'
+  const paper = 'Do models share safety representations? cross-model steering for safe visual generation'
+  const printed =
+    `${authors}. ${paper}. arXiv preprint arXiv:2606.05290, 2026. ` +
+    'doi: 10.48550/arXiv.2606.05290. URL https://arxiv.org/abs/2606.05290.'
+  const ref = entry(printed)
+  assert.deepEqual(citationPreview(ref), {
+    label: 'Poppi et al. (2026)',
+    title: paper,
+    authors,
+    venue: '',
+    source: 'arXiv:2606.05290',
+  })
+  assert.equal(ref.detail, printed)
+  assert.equal(safeCitationTitle(ref), paper)
+})
+
+test('citation previews keep initials, dates, venues and unparsed references readable', () => {
+  const ref = entry('[12] Lee, J. (2020a). “' + title + '”. Journal of Ecology. doi: ' + doi + '.')
+  ref.label = 'Reference [12]'
+  assert.deepEqual(citationPreview(ref), {
+    label: 'Reference [12] · 2020a',
+    title,
+    authors: 'Lee, J.',
+    venue: 'Journal of Ecology',
+    source: 'DOI ' + doi,
+  })
+  const unknown = entry('Field notes — a preliminary report. 2022.')
+  assert.equal(citationPreview(unknown).text, unknown.detail)
+  const ambiguous = entry('Lee, J. ' + title + '. arXiv:2410.12345. arXiv:2301.11234.')
+  assert.equal(citationPreview(ambiguous).text, ambiguous.detail)
+})
 
 test('printed IDs can span lines without appending the next sentence to a DOI', () => {
   assert.equal(entry('Preprint. arXiv:2410.', '12345v2.').publication?.url, arxiv)
