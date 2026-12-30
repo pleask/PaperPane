@@ -173,8 +173,7 @@ export function useStack(
       study,
     }
     const same = rows.current.find((c) => c.study === study)
-    update((items) => raise(items, same ?? card))
-    top()
+    keep(same ? { ...same, fold: false } : card)
   }
   function research(p: Paper, input: AskInput, existing?: Card) {
     if (!native) return
@@ -240,7 +239,9 @@ export function useStack(
     }
     const key = slotKey(fresh)
     const existing = rows.current.find((c) => slotKey(c) === key)
-    const card = existing ? { ...current(existing) } : fresh
+    // Following an explicit link reopens it. Pinning a suggestion directly
+    // keeps the fold state the reader was looking at.
+    const card = existing ? { ...current(existing), fold: false } : fresh
     if (existing?.citation && q) {
       card.excerpt = q
       if (card.lookup) card.lookup = { ...card.lookup, request }

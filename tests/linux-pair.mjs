@@ -46,16 +46,17 @@ try {
   })
   const page = await reader.firstWindow()
   await page.locator('.mainview .page[data-ready=true]').first().waitFor()
-  const toggle = page.getByRole('switch', { name: 'Suggest references as I read' })
+  const toggle = page
+    .locator('.ask-connect')
+    .getByRole('switch', { name: 'Suggest references as I read' })
   await toggle.waitFor()
   assert.equal(await toggle.getAttribute('aria-checked'), 'false')
   await toggle.click()
   await page.locator('.suggestions [data-kind=figure] canvas').waitFor()
   await page.locator('.suggestions [data-kind=table] canvas').waitFor()
-  await page.getByRole('button', { name: 'Keep Figure 1 in sidebar' }).click()
-  await page.locator('.railcontent [data-kind=figure] canvas').waitFor()
-  await page.locator('.suggestions [data-kind=table] .stack-toggle').click()
-  await page.locator('.suggestions [data-kind=table] canvas').waitFor()
+  await page.getByRole('button', { name: 'Pin Figure 1 to sidebar' }).click()
+  await page.locator('.railcontent > [data-kind=figure] canvas').waitFor()
+  await page.locator('.railcontent > .suggestions [data-kind=table] canvas').waitFor()
   await page.mouse.move(0, 0)
   await page.screenshot({ path: 'work/linux-suggestions.png', scale: 'css' })
   manager = await _electron.launch({ executablePath: ledge, env, args })
@@ -73,7 +74,7 @@ try {
   await open('Open in PaperPane', pdf)
   await page.locator('.mainview .page[data-ready=true]').first().waitFor()
   await page.locator('.suggestions [data-kind=figure] canvas').waitFor()
-  assert.equal(await page.locator('.railcontent .stack-item').count(), 0)
+  assert.equal(await page.locator('.railcontent > .stack-item').count(), 0)
   await open('Open snapshot', web)
   await page.locator('.mainview article.web-content').waitFor()
   assert.equal(await toggle.count(), 0)
@@ -100,7 +101,7 @@ try {
   assert.deepEqual(await readFile(pdf), original)
   assert.equal(await readFile(web, 'utf8'), snapshot)
   console.log(
-    'Signed-out suggestions and Keep passed. PaperLedge opened the PDF and webpage in PaperPane, reused tabs and received a shared note.',
+    'Signed-out suggestions and Pin passed. PaperLedge opened the PDF and webpage in PaperPane, reused tabs and received a shared note.',
   )
 } finally {
   await Promise.allSettled([reader?.close(), manager?.close()])

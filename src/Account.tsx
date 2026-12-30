@@ -35,24 +35,22 @@ export function ConnectButton({ state, show }: { state: AccountState; show: () =
   const busy = state.status === 'checking' || state.status === 'signingOut'
   const pending = state.status === 'pending'
   return (
-    <div className="ask-form">
-      <button type="button" className="connect-chat" onClick={show} disabled={busy}>
-        {busy || pending ? (
-          <LoaderCircle className="spinner" size={20} />
-        ) : (
-          <MessageCircleQuestion size={21} />
-        )}
-        <span>
-          <strong>
-            {busy ? 'Checking your account…' : pending ? 'Finish signing in' : 'Sign in with ChatGPT'}
-          </strong>
-          <small>
-            {state.error ? 'Check your account or try again' : 'Ask questions and explain selected text'}
-          </small>
-        </span>
-        <ArrowUpRight size={16} />
-      </button>
-    </div>
+    <button type="button" className="connect-chat" onClick={show} disabled={busy}>
+      {busy || pending ? (
+        <LoaderCircle className="spinner" size={20} />
+      ) : (
+        <MessageCircleQuestion size={21} />
+      )}
+      <span>
+        <strong>
+          {busy ? 'Checking your account…' : pending ? 'Finish signing in' : 'Sign in with ChatGPT'}
+        </strong>
+        <small>
+          {state.error ? 'Check your account or try again' : 'Ask questions and explain selected text'}
+        </small>
+      </span>
+      <ArrowUpRight size={16} />
+    </button>
   )
 }
 

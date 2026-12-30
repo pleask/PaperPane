@@ -159,7 +159,7 @@ function Picture({
       if (!live || book.stopped) return
       const first = cropOf(page, box, to.kind === 'figure' ? undefined : book)
       setFailed(false)
-      // Automatic suggestions only need the first page. Wait for Keep
+      // Automatic suggestions only need the first page. Wait for a pin
       // before looking up and rendering a potentially long continuation.
       if (preview || to.kind !== 'table') return setCrops([first])
       // Show the first page while checking for continuation marks on subsequent pages.

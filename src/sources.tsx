@@ -1,4 +1,4 @@
-import { useId, useState, type RefObject } from 'react'
+import { useId, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, ChevronDown, Cpu, X } from 'lucide-react'
 import type { Paper } from './paper.ts'
 import type { Selected } from './Viewer.tsx'
@@ -40,6 +40,7 @@ export function ModelPicker({ menu, tell }: { menu?: boolean; tell: (message: st
 
 export function AskComposer({
   book,
+  suggestions,
   hasConversation,
   area,
   context,
@@ -48,6 +49,7 @@ export function AskComposer({
   submit,
 }: {
   book: Paper
+  suggestions: ReactNode
   hasConversation: boolean
   area: RefObject<HTMLTextAreaElement | null>
   context?: Selected
@@ -147,6 +149,7 @@ export function AskComposer({
           </button>
         </div>
         <div className="ask-actions">
+          {suggestions}
           <label title="Also look up papers cited in the main PDF or open sidebar PDFs">
             <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
             Follow citations

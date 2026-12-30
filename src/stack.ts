@@ -86,7 +86,7 @@ export function slotKey(card: Card) {
 }
 export function raise(items: Card[], card: Card) {
   const key = slotKey(card)
-  return [{ ...card, fold: false }, ...items.filter((row) => slotKey(row) !== key)]
+  return [card, ...items.filter((row) => slotKey(row) !== key)]
 }
 export function isClip(to: Place) {
   return ['figure', 'table', 'equation', 'passage', 'region', 'footnote'].includes(to.kind)

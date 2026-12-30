@@ -108,7 +108,7 @@ para(
 )
 para(
   400,
-  'Alongside starts empty. Turn on “Suggest references” to preview items as you read. Click a link or choose “Keep” to add an item at the top. Click an image to enlarge it.',
+  'Turn on “Suggestions” with the wand at the bottom of the sidebar. Previews change as you scroll. Choose “Pin” to keep one at the top. Click an image to enlarge it.',
 )
 para(
   333,

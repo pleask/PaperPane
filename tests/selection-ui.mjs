@@ -56,7 +56,7 @@ async function markLines() {
   const x = margin.x + margin.width / 2
   await page.mouse.move(x, await centre('to compare the figure'))
   await page.mouse.down()
-  await page.mouse.move(x, await centre('Alongside starts empty'), { steps: 5 })
+  await page.mouse.move(x, await centre('with the wand'), { steps: 5 })
   await page.mouse.up()
   await popup.waitFor()
 }
@@ -206,7 +206,7 @@ try {
   await markLines()
   await page.waitForFunction(() => window.fixture.queue.length > 0)
   const lines = await page.evaluate(() => window.fixture.queue[0])
-  assert.match(lines.selected, /to compare the figure[\s\S]*Alongside starts empty/)
+  assert.match(lines.selected, /to compare the figure[\s\S]*with the wand/)
   assert.doesNotMatch(lines.selected, /Half as many mistakes|The old method gets/)
   assert.equal(lines.explain, true)
   assert.equal(lines.first.source, 'main')

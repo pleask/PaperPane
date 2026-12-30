@@ -1,14 +1,5 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react'
-import { ScanLine } from 'lucide-react'
-import { loc } from './core.ts'
+import { useEffect, useReducer, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { WandSparkles } from 'lucide-react'
 import type { Paper } from './paper.ts'
 import { stamp, type Card } from './stack.ts'
 import {
@@ -21,7 +12,26 @@ import {
 import type { Anchor, ViewHandle } from './Viewer.tsx'
 import './suggestions.css'
 
+export function SuggestionSwitch({ enabled, toggle }: { enabled: boolean; toggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="suggestions-switch"
+      role="switch"
+      aria-checked={enabled}
+      aria-label="Suggest references as I read"
+      title="Suggest figures, tables, equations and sections as you read. Works offline."
+      onClick={toggle}
+    >
+      <WandSparkles size={14} aria-hidden="true" />
+      <span className="switch-label">Suggestions</span>
+      <span className="switch-track" aria-hidden="true" />
+    </button>
+  )
+}
+
 export type PreviewControls = {
+  from: number
   collapse: () => void
   record: (card: Card) => void
 }
@@ -29,26 +39,16 @@ type Render = (card: Card, controls: PreviewControls) => ReactNode
 
 // A preview has its own short-lived reading state. In particular it never
 // enters the saved stack, the notebook, or the context of an Ask request.
-function Preview({
-  book,
-  item,
-  compact,
-  render,
-}: {
-  book: Paper
-  item: Suggestion
-  compact: boolean
-  render: Render
-}) {
+function Preview({ book, item, render }: { book: Paper; item: Suggestion; render: Render }) {
   const { to } = item
   const [initial] = useState(() => stamp(book, to, '', Math.max(0, to.y - 0.022)))
   const current = useRef(initial)
-  const [folded, fold] = useState<boolean>()
-  const collapsed = folded ?? (compact || !visual(to))
+  const [folded, fold] = useState(!visual(to))
   return render(
-    { ...current.current, fold: collapsed },
+    { ...current.current, fold: folded },
     {
-      collapse: () => fold(!collapsed),
+      from: item.from,
+      collapse: () => fold(!folded),
       record: (card) => {
         current.current = card
       },
@@ -62,8 +62,6 @@ export function Suggestions({
   view,
   cards,
   dismissed,
-  enabled,
-  toggle,
   render,
 }: {
   book: Paper
@@ -71,33 +69,25 @@ export function Suggestions({
   view: RefObject<ViewHandle | null>
   cards: Card[]
   dismissed: ReadonlySet<string>
-  enabled: boolean
-  toggle: () => void
   render: Render
 }) {
-  const [items, setItems] = useState<Suggestion[]>()
+  const [items, setItems] = useState<Suggestion[]>([])
   const [revision, resume] = useReducer((n) => n + 1, 0)
   const results = useRef<HTMLDivElement>(null)
-  const ready = book.ready && enabled
+  // Pinning or dismissing the last hovered item can remove it without
+  // dispatching mouseleave or blur. Catch up with any deferred scroll.
   useEffect(() => {
-    if (!ready) {
-      setItems(undefined)
-      return
-    }
-    // The viewer reports a new anchor after scrolling pauses. Allow another
-    // beat for trackpad momentum before starting any new PDF renders.
+    // Allow trackpad momentum to settle before starting new PDF renders.
     const timer = window.setTimeout(() => {
+      if (book.stopped) return
+      // Only a preview in use should defer updates. The saved cards and
+      // composer share the sidebar but don't affect this check.
       const list = results.current
-      if (book.stopped || !list) return
-      // Don't move the target under a pointer, a keyboard reader or an
-      // enlarged preview. Check the DOM here as removing a focused button
-      // (Keep, Dismiss) does not always dispatch blur.
-      if (list.matches(':hover') || list.querySelector(':focus-visible, dialog[open]')) return
-      const views = view.current?.pagesInView?.() ?? []
-      const next = rankReferences(book, views)
+      if (list?.matches(':hover') || list?.querySelector(':focus-visible, dialog[open]')) return
+      const next = rankReferences(book, view.current?.pagesInView?.() ?? [])
       setItems((prev) => {
         if (
-          next.length === prev?.length &&
+          next.length === prev.length &&
           next.every((v, i) => v.to === prev[i].to && v.rect === prev[i].rect)
         )
           return prev
@@ -105,66 +95,23 @@ export function Suggestions({
       })
     }, 320)
     return () => clearTimeout(timer)
-  }, [ready, book, pos, view, revision])
+  }, [book, pos, view, revision, cards.length, dismissed])
 
   const kept = new Set(cards.filter((card) => card.id === book.id).map((card) => referenceKey(card.to)))
-  const shown = selectReferences(items ?? [], kept, dismissed)
-  const first = shown[0] && referenceKey(shown[0].to)
-  useLayoutEffect(() => {
-    if (results.current) results.current.scrollTop = 0
-  }, [first])
-  const compact = !!cards.length
-  const from = [...new Set(shown.map((item) => item.from + 1))].sort((a, b) => a - b)
-  const context =
-    from.length === 1 ? 'Mentioned on p. ' + from[0] : 'Mentioned on pp. ' + from.join(', ')
+  const shown = selectReferences(items, kept, dismissed)
+  if (!shown.length) return null
   return (
-    <section className="suggestions" aria-label="Reading suggestions" data-compact={compact}>
-      <div className="suggestions-heading">
-        <ScanLine size={16} />
-        <strong>{enabled ? 'Suggested' : 'Suggest references'}</strong>
-        {enabled && (
-          <span>
-            {!ready ? 'Indexing…' : !items ? '' : shown.length ? context : 'No matches in view'}
-          </span>
-        )}
-        <button
-          type="button"
-          className="suggestions-switch"
-          role="switch"
-          aria-checked={enabled}
-          aria-label="Suggest references as I read"
-          title="Suggest figures, tables, equations and sections mentioned on screen. Works offline."
-          onClick={toggle}
-        >
-          <span />
-        </button>
-      </div>
-      {!compact && (!enabled || (ready && items && !shown.length)) && (
-        <p>
-          {enabled
-            ? 'Figures, tables and equations will appear here when the text refers to them.'
-            : 'Preview figures, tables and equations as you read. Suggestions stay on this device.'}
-        </p>
-      )}
-      {enabled && (
-        <div
-          className="suggestions-list"
-          data-scroll=""
-          ref={results}
-          onMouseLeave={resume}
-          onBlur={resume}
-        >
-          {shown.map((item, index) => (
-            <Preview
-              key={loc(item.to)}
-              book={book}
-              item={item}
-              compact={compact || index >= 2}
-              render={render}
-            />
-          ))}
-        </div>
-      )}
-    </section>
+    <div
+      className="suggestions"
+      role="group"
+      aria-label="Reading suggestions"
+      ref={results}
+      onMouseLeave={resume}
+      onBlur={resume}
+    >
+      {shown.map((item) => (
+        <Preview key={referenceKey(item.to)} book={book} item={item} render={render} />
+      ))}
+    </div>
   )
 }

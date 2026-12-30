@@ -96,7 +96,7 @@ try {
   const { x, y } = await line()
   const left = await margin()
   const right = await margin(main, 0, 'right')
-  const last = (await line(main, 'Alongside starts empty')).y
+  const last = (await line(main, 'with the wand')).y
   const origin = await scroll()
   assert.ok(origin > 0)
 
@@ -133,7 +133,7 @@ try {
   await action('Copy selection').click()
   await popup.waitFor({ state: 'hidden' })
   const copied = await page.evaluate(() => window.copied)
-  assert.match(copied, /to compare the figure[\s\S]*Alongside starts empty/)
+  assert.match(copied, /to compare the figure[\s\S]*with the wand/)
   assert.doesNotMatch(copied, /Half as many mistakes|The old method gets/)
 
   await page.mouse.click(left, y)
@@ -206,7 +206,7 @@ try {
   await open(resolve('public/guide.pdf'))
   const side = page.locator('[data-kind="paper"] .sideview').first()
   await side.locator('.page[data-ready=true]').first().waitFor()
-  await begin(await margin(side), (await line(side)).y, (await line(side, 'Alongside starts empty')).y)
+  await begin(await margin(side), (await line(side)).y, (await line(side, 'with the wand')).y)
   await page.mouse.up()
   await addSelection(4, side)
   await expectClips(5)

@@ -144,8 +144,18 @@ try {
   await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA')
   assert.equal(await field.inputValue(), 'Test draft\n')
   await field.fill(question)
+  const suggestions = composer.getByRole('switch', { name: 'Suggest references as I read' })
+  await suggestions.click()
+  await page.locator('.suggestions [data-kind=table] canvas').waitFor()
+  assert.deepEqual(await calls(), [])
   await field.press('Enter')
   const stopped = await pending('plan')
+  // A new reply belongs above transient previews. Seeing a preview does
+  // not grant it the same place in the request as a pinned card.
+  await page.locator('.railcontent > [data-kind=answer] + .suggestions').waitFor()
+  assert.deepEqual(stopped.input.sidebar, [])
+  await suggestions.click()
+  assert.equal(await cards.count(), 1)
   const reference = stopped.input.references.find((r) => r.title === title)
   assert.match(reference?.id || '', /^r\d+$/)
   const plan = {

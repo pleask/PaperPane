@@ -1,4 +1,4 @@
-import { Suggestions, type PreviewControls } from './Suggestions.tsx'
+import { Suggestions, SuggestionSwitch, type PreviewControls } from './Suggestions.tsx'
 import { referenceKey } from './suggestions.ts'
 import { TabStrip } from './TabStrip.tsx'
 import {
@@ -37,8 +37,7 @@ import {
   PanelRight,
   PanelRightOpen,
   Search,
-  ScanLine,
-  Pin,
+  WandSparkles,
 } from 'lucide-react'
 import { Paper, type Source } from './paper.ts'
 import {
@@ -1066,11 +1065,14 @@ function Desk({
         highlights={highlights.get(b.id)}
         {...{ version, pick, hover, external, select, selection }}
         record={preview?.record ?? record}
-        keep={
+        suggestion={
           preview
-            ? (item) => {
-                focusSidebar()
-                stack.keep(item)
+            ? {
+                from: preview.from,
+                pin: (item) => {
+                  focusSidebar()
+                  stack.keep(item)
+                },
               }
             : undefined
         }
@@ -1116,6 +1118,7 @@ function Desk({
     documentMenu(false)
     select(undefined)
   }
+  const suggestionSwitch = !book.web && <SuggestionSwitch enabled={suggest} toggle={toggleSuggestions} />
   return (
     <main
       className={(native?.mac ? 'mac ' : '') + (show ? 'split ' : '') + (sizing ? 'resizing' : '')}
@@ -1266,7 +1269,7 @@ function Desk({
                   title="Show references mentioned in the visible PDF text, without using ChatGPT"
                   onClick={toggleSuggestions}
                 >
-                  <ScanLine />
+                  <WandSparkles />
                   <span>Suggest references as I read</span>
                   {suggest && <Check />}
                 </button>
@@ -1465,11 +1468,6 @@ function Desk({
             </div>
           )}
           <aside className="rail" aria-label="Alongside" data-writing={!!nb.panel} hidden={!show}>
-            {suggest && !nb.panel && !book.web && !!cards.length && (
-              <div className="kept-heading">
-                <Pin size={15} /> Your sidebar
-              </div>
-            )}
             {show && (
               <div
                 className="railcontent"
@@ -1477,15 +1475,10 @@ function Desk({
                 hidden={!!nb.panel && (nb.panel.mode !== 'edit' || nb.expanded || !cards.length)}
               >
                 {cards.map((c) => card(c))}
+                {visible && suggest && book.ready && !nb.panel && !book.web && (
+                  <Suggestions {...{ book, pos, view, cards, dismissed }} render={card} />
+                )}
               </div>
-            )}
-            {visible && show && !nb.panel && !book.web && (
-              <Suggestions
-                {...{ book, pos, view, cards, dismissed }}
-                enabled={suggest}
-                toggle={toggleSuggestions}
-                render={card}
-              />
             )}
             <Notebook
               notebook={nb}
@@ -1495,12 +1488,18 @@ function Desk({
               tell={tell}
               shared={cards.length > 0}
             />
-            {native && !nb.panel && !connected && (
-              <ConnectButton state={account} show={() => showAccount('ask')} />
+            {!nb.panel && (native ? !connected : !book.web) && (
+              <div className="ask-form">
+                <div className="ask-compose ask-connect">
+                  {native && <ConnectButton state={account} show={() => showAccount('ask')} />}
+                  {suggestionSwitch}
+                </div>
+              </div>
             )}
             {native && connected && (
               <AskComposer
                 book={book}
+                suggestions={suggestionSwitch}
                 area={questionField}
                 tell={tell}
                 hasConversation={cards.some((c) => c.study?.status === 'complete' && !c.study.explain)}

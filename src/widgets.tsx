@@ -192,9 +192,9 @@ export function Help({ close }: { close: () => void }) {
         right to open that page in the main pane.
       </p>
       <p>
-        Turn on <strong>Suggest references</strong> in the PDF sidebar to preview figures, tables and
-        equations mentioned on screen. Suggestions work offline. Choose <strong>Keep</strong> to add an
-        item to your sidebar, or × to dismiss it for this tab.
+        Use the wand at the bottom of the sidebar to turn on <strong>Suggestions</strong>. Blue-green
+        previews appear below your items and change as you scroll the PDF. Choose <strong>Pin</strong> to
+        keep one at the top or × to dismiss it for this tab. Suggestions work offline.
       </p>
       {native && (
         <>
