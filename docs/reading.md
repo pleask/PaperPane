@@ -114,7 +114,9 @@ A quotation opens at the relevant lines in the original PDF, with a little surro
 
 ## Opening cited papers
 
-Hover over **Vaswani et al. (2017)** in the guide to see the bibliography entry. Clicking it opens the cited PDF. PaperPane first checks for an attachment or a matching PDF you’ve opened before. It never searches unrelated folders on your computer.
+Hover over **Vaswani et al. (2017)** in the guide to preview _Attention Is All You Need_. The preview highlights the title and shows the authors, publication details and identifiers when available. Press **Esc** to close the preview or click the citation to open the cited PDF.
+
+PaperPane first checks for an attachment or a matching PDF you’ve opened before. It never searches unrelated folders on your computer.
 
 When you follow a reference or ask PaperPane to follow citations, it can request a PDF from a supported publisher or look up a DOI on OpenAlex. Many papers give only authors, a title and an abbreviated venue, such as “In NeurIPS”. PaperPane can look up the title on OpenAlex and, if needed, arXiv. It also tries the title if the publisher’s DOI leads to a record with no available PDF. These searches work while signed out. It compares author names and publication dates locally to distinguish papers that share a title and checks the heading of the downloaded PDF before displaying a search result.
 

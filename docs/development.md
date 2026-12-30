@@ -60,9 +60,9 @@ To check the two apps together, also run `npm run package` in a sibling `../Pape
 To install a verified x86-64 build from this checkout, run the following from the repository root. Replace the filename for a different version or architecture.
 
 ```sh
-cd release/0.9.0
-sha256sum -c paperpane_0.9.0_amd64.deb.sha256
-sudo apt install ./paperpane_0.9.0_amd64.deb
+cd release/0.9.1
+sha256sum -c paperpane_0.9.1_amd64.deb.sha256
+sudo apt install ./paperpane_0.9.1_amd64.deb
 ```
 
 Open documents with `paperpane -- document.pdf page.html`. Subsequent invocations reuse the running reader. Linux uses `$XDG_CONFIG_HOME/PaperPane` (normally `~/.config/PaperPane`) for local data.

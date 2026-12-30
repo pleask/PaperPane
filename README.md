@@ -4,11 +4,11 @@ PaperPane is a reader for research papers and saved webpages on macOS and Linux.
 
 https://github.com/user-attachments/assets/170bb59e-ea1f-43e8-a9d6-4e505076a88e
 
-**PaperPane 0.9.0** · [Mac (Apple silicon)](https://github.com/pleask/PaperPane/releases/download/v0.9.0/PaperPane-0.9.0-Mac-arm64.dmg) · [Linux (Debian or Ubuntu, x86-64)](https://github.com/pleask/PaperPane/releases/download/v0.9.0/paperpane_0.9.0_amd64.deb) · [Release notes and checksums](https://github.com/pleask/PaperPane/releases/tag/v0.9.0)
+**PaperPane 0.9.1** · [Mac (Apple silicon)](https://github.com/pleask/PaperPane/releases/download/v0.9.1/PaperPane-0.9.1-Mac-arm64.dmg) · [Linux (Debian or Ubuntu, x86-64)](https://github.com/pleask/PaperPane/releases/download/v0.9.1/paperpane_0.9.1_amd64.deb) · [Release notes and checksums](https://github.com/pleask/PaperPane/releases/tag/v0.9.1)
 
 ## Getting started
 
-**On Debian or Ubuntu**, download the x86-64 package above and run `sudo apt install ./paperpane_0.9.0_amd64.deb` in your downloads folder. Open **PaperPane** from your applications menu, use **Open With** on a PDF or saved webpage, or run `paperpane -- paper.pdf notes.html`. Use **Ctrl** in place of **⌘** in the shortcuts below.
+**On Debian or Ubuntu**, download the x86-64 package above and run `sudo apt install ./paperpane_0.9.1_amd64.deb` in your downloads folder. Open **PaperPane** from your applications menu, use **Open With** on a PDF or saved webpage, or run `paperpane -- paper.pdf notes.html`. Use **Ctrl** in place of **⌘** in the shortcuts below.
 
 **On an Apple silicon Mac with macOS 13 or later**, open the disk image, drag **PaperPane** into **Applications** and open it there.
 
