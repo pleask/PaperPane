@@ -1,6 +1,6 @@
 # Reading with PaperPane
 
-[Download and installation](../README.md#getting-started) · [Tabs](#document-tabs) · [Sidebar](#using-the-sidebar) · [Notes](#taking-notes) · [Dark mode](#dark-mode) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
+[Download and installation](../README.md#getting-started) · [Tabs](#document-tabs) · [Sidebar](#using-the-sidebar) · [Suggestions](#suggested-references) · [Notes](#taking-notes) · [Dark mode](#dark-mode) · [Citations](#opening-cited-papers) · [Shortcuts](#shortcuts)
 
 On Linux, use **Ctrl** for **⌘**, **Shift** for **⇧** and **Alt** for **⌥**. Press **Ctrl+/** to see the shortcuts in the app.
 
@@ -46,6 +46,8 @@ Suggestions are off by default. Turn on **Suggest references** in the PDF sideba
 
 After you pause scrolling, **Suggested** shows up to three references mentioned in the visible text. Figures, tables and equations come first. Sections and appendices start collapsed. When you already have items in **Your sidebar**, all new suggestions start collapsed below them. Click a title to expand it. Suggestions stay still while you use them.
 
+![PaperPane with Figure 1 saved in Your sidebar and Table 1 under Suggested](suggestions.png)
+
 - **Keep** adds the item to your sidebar. For a table that continues onto other pages, the preview shows the first page and **Keep** opens the full table.
 - **×** dismisses a suggestion for this tab. Turning suggestions off and back on in the tab clears its dismissals. Turning suggestions off leaves your own items in place.
 - The page number opens the source in the main pane. Use **Return** to go back to your paragraph.
@@ -54,7 +56,7 @@ PaperPane uses the PDF’s links, captions and numbered references on your devic
 
 ## Saved webpages and folder notes
 
-Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. In PaperPane 0.8, the article flows continuously and wraps to the width of the window. The zoom controls change the text size. Use **Contents** to jump to a heading, click a footnote link to follow it or Shift-click to read it alongside. You can search, select text, keep excerpts in the sidebar and use Ask. Embedded images stay available offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
+Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. In PaperPane 0.8 and later, the article flows continuously and wraps to the width of the window. The zoom controls change the text size. Use **Contents** to jump to a heading, click a footnote link to follow it or Shift-click to read it alongside. You can search, select text, keep excerpts in the sidebar and use Ask. Embedded images stay available offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
 
 When a PaperLedge folder contains a Zotero import, PaperPane reads the annotations belonging to that exact PDF or snapshot. Hover over a coloured pin, a highlight or a notebook entry to preview the comment and author. Press Escape to dismiss the preview. Click the pin or open **Notes** to read the full note. General item notes stay in the notebook. A comment whose original position is unavailable has no page link. The imported notes are read-only. You can add your own comment on the same passage.
 

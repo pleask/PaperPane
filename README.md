@@ -4,13 +4,13 @@ PaperPane is a reader for research papers and saved webpages on macOS and Linux.
 
 https://github.com/user-attachments/assets/170bb59e-ea1f-43e8-a9d6-4e505076a88e
 
-**[Download PaperPane 0.8.1 for Mac](https://github.com/pleask/PaperPane/releases/download/v0.8.1/PaperPane-0.8.1-Mac-arm64.dmg)** · Apple silicon · macOS 13 or later · [Release notes and checksum](https://github.com/pleask/PaperPane/releases/tag/v0.8.1)
+**PaperPane 0.9.0** · [Mac (Apple silicon)](https://github.com/pleask/PaperPane/releases/download/v0.9.0/PaperPane-0.9.0-Mac-arm64.dmg) · [Linux (Debian or Ubuntu, x86-64)](https://github.com/pleask/PaperPane/releases/download/v0.9.0/paperpane_0.9.0_amd64.deb) · [Release notes and checksums](https://github.com/pleask/PaperPane/releases/tag/v0.9.0)
 
 ## Getting started
 
-**On Debian or Ubuntu**, [build the Linux installer](docs/development.md#build-a-debian-package) or use a trusted local build. For the x86-64 package, run `sudo apt install ./paperpane_0.8.1_amd64.deb` in the folder containing it. Open **PaperPane** from your applications menu, use **Open With** on a PDF or saved webpage, or run `paperpane -- paper.pdf notes.html`. Use **Ctrl** in place of **⌘** in the shortcuts below.
+**On Debian or Ubuntu**, download the x86-64 package above and run `sudo apt install ./paperpane_0.9.0_amd64.deb` in your downloads folder. Open **PaperPane** from your applications menu, use **Open With** on a PDF or saved webpage, or run `paperpane -- paper.pdf notes.html`. Use **Ctrl** in place of **⌘** in the shortcuts below.
 
-**On macOS**, open the disk image, drag **PaperPane** into **Applications** and open it there.
+**On an Apple silicon Mac with macOS 13 or later**, open the disk image, drag **PaperPane** into **Applications** and open it there.
 
 The Mac beta is ad-hoc signed and hasn’t been notarised by Apple. If macOS blocks the first launch, check the source of the download and review [Apple’s guidance](https://support.apple.com/en-gb/102445).
 
@@ -20,7 +20,7 @@ You can read papers and follow references without an account. The first time you
 2. Click **Equation (1)** to see the calculation, then **Appendix A** to check what counts as a mistake. Click a heading in the sidebar to fold it away.
 3. Follow **Vaswani et al. (2017)** to read the cited paper alongside the guide. You can follow citations in that PDF too.
 
-In builds from this checkout, turn on [**Suggest references**](docs/reading.md#suggested-references) in the sidebar to preview figures, tables and equations mentioned in the PDF as you scroll. Choose **Keep** to save one beside your paper. This optional feature works offline.
+Turn on [**Suggest references**](docs/reading.md#suggested-references) in the sidebar to preview figures, tables and equations mentioned in the PDF as you scroll. Choose **Keep** to save one beside your paper. Suggestions work offline and are off by default.
 
 To try your own paper, drop it on the window or press **⌘O**. Select text or drag in either margin to open the same menu. Choose **Add to sidebar** after a margin drag to keep the original PDF layout. PaperPane remembers your place and sidebar and reloads the main PDF when you rebuild it.
 

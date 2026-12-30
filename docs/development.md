@@ -1,6 +1,6 @@
 # Developing PaperPane
 
-For the ready-to-use Mac app, [download the disk image](https://github.com/pleask/PaperPane/releases/latest). The following instructions are for working on the source.
+For a ready-to-use app, [download the Mac disk image or Linux package](https://github.com/pleask/PaperPane/releases/latest). The following instructions are for working on the source.
 
 ## Run the app
 
@@ -82,6 +82,10 @@ The build uses the pinned Apple silicon Codex executables from a matching local 
 The installer test mounts the image without opening Finder, copies the application to a temporary folder, ejects the image and launches the copy. It checks the bundle contents, signature and macOS appearance flag. In the installed copy it verifies the reader and the guide page in the current system appearance, switches the test process to the other theme and restores the system setting. It also starts and cancels a sign-in request before a browser opens. Run `node tools/distribute.mjs --check-only` to repeat this against an existing installer.
 
 The disk image and SHA-256 checksum are in `release/<version>/`. The build uses an ad-hoc signature. It does not sign with a Developer ID or submit the app for notarisation.
+
+## Release builds on GitHub
+
+Open [Build release packages](https://github.com/pleask/PaperPane/actions/workflows/release-build.yml), choose **Run workflow** and select the branch or tag to test. The two jobs build and test an Apple silicon disk image and a Linux x86-64 package. Download the archives from the run page within seven days. Extract them to get the installers and their SHA-256 files. Publication is a separate step.
 
 ## Before sharing a build
 
