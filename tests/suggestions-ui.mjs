@@ -4,9 +4,11 @@ import { launch } from './browser.mjs'
 
 const { browser, page, go, ready, errors, externalRequests, snap, btn, open } = await launch(1280, 890)
 const main = page.locator('.mainview')
-const saved = page.locator('.railcontent .stack-item')
-const panel = page.getByRole('region', { name: 'Reading suggestions' })
-const toggle = panel.getByRole('switch')
+const rail = page.locator('.railcontent')
+const saved = rail.locator(':scope > .stack-item')
+const panel = rail.getByRole('group', { name: 'Reading suggestions' })
+const composer = page.locator('.ask-compose')
+const toggle = composer.getByRole('switch', { name: 'Suggest references as I read' })
 const suggested = (kind) => panel.locator('[data-kind="' + kind + '"]')
 const cards = panel.locator('.stack-item')
 const position = () => main.evaluate((el) => el.scrollTop)
@@ -22,6 +24,23 @@ const storedItems = () =>
 const headlines = () => cards.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label')))
 const menu = page.getByRole('menuitemcheckbox', { name: 'Suggest references as I read' })
 const first = ['Suggested Figure 1', 'Suggested Table 1', 'Suggested Appendix A']
+async function checkInline() {
+  const layout = await panel.evaluate((group) => {
+    const stack = group.parentElement
+    return {
+      last: stack.lastElementChild === group,
+      overflow: getComputedStyle(group).overflowY,
+      scroller: getComputedStyle(stack).overflowY,
+      fits: group.scrollWidth <= group.clientWidth && group.scrollHeight <= group.clientHeight + 1,
+      gap: group.previousElementSibling
+        ? group.getBoundingClientRect().top - group.previousElementSibling.getBoundingClientRect().bottom
+        : 0,
+    }
+  })
+  assert.deepEqual(layout, { last: true, overflow: 'visible', scroller: 'auto', fits: true, gap: 0 })
+  assert.equal(await panel.locator('.suggestion-badge svg').count(), await cards.count())
+  assert.equal(await saved.locator('.suggestion-badge').count(), 0)
+}
 
 async function unlinkedPaper() {
   const doc = await PDFDocument.create()
@@ -40,6 +59,7 @@ async function unlinkedPaper() {
     if (i < 2) next.drawRectangle({ x: 55, y: y + 20, width: 110 + i * 65, height: 45 })
     if (i === 2) next.drawText('Treatment           Control', { x: 45, y: y - 30, size: 12 })
   }
+  doc.addPage([600, 800]).drawText('No references here.', { x: 42, y: 680, size: 15 })
   return { name: 'unlinked.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await doc.save()) }
 }
 
@@ -73,6 +93,7 @@ try {
     window.paperPane = {
       initial: async () => 'guide',
       recent: async () => [],
+      model: { get: async () => '', set: blocked },
       dropped: async (file) => ({
         id: file.name,
         name: file.name,
@@ -94,12 +115,21 @@ try {
   await go()
   await main.locator('.page[data-index="2"]').first().waitFor()
   assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+  assert.equal(await page.getByRole('switch').count(), 1)
   assert.equal(await cards.count(), 0)
   const origin = await position()
+  const field = composer.getByRole('textbox', { name: 'Question' })
+  await field.fill('Compare the two methods')
+  await composer.getByRole('checkbox').uncheck()
   await toggle.click()
+  assert.equal(await field.inputValue(), 'Compare the two methods')
+  assert.equal(await composer.getByRole('checkbox').isChecked(), false)
+  await field.fill('')
+  await composer.getByRole('checkbox').check()
   await suggested('figure').locator('canvas').waitFor()
   await suggested('table').locator('canvas').waitFor()
   assert.deepEqual(await headlines(), first)
+  await checkInline()
   assert.equal(
     await suggested('appendix').locator('.stack-toggle').getAttribute('aria-expanded'),
     'false',
@@ -117,7 +147,7 @@ try {
   for (const mode of ['hover', 'keyboard', 'enlarge']) {
     if (mode === 'hover') await suggested('figure').hover()
     if (mode === 'keyboard') {
-      await toggle.focus()
+      await suggested('figure').locator('.stack-toggle').focus()
       await page.keyboard.press('Tab')
       await suggested('figure').locator(':focus-visible').first().waitFor()
     }
@@ -139,25 +169,34 @@ try {
     await scrollToPage(1)
     await suggested('figure').locator('canvas').waitFor()
   }
-  await btn('Dismiss Appendix A').click()
-  await btn('Keep Figure 1 in sidebar').click()
+  await btn('Pin Figure 1 to sidebar').click()
   await saved.locator('canvas').waitFor()
   assert.equal(await position(), origin)
-  assert.deepEqual(await headlines(), ['Suggested Table 1'])
+  assert.deepEqual(await headlines(), ['Suggested Table 1', 'Suggested Appendix A'])
   assert.equal(await saved.first().getAttribute('data-kind'), 'figure')
-  assert.equal(await suggested('table').locator('.stack-toggle').getAttribute('aria-expanded'), 'false')
-  await suggested('table').locator('.stack-toggle').click()
+  assert.equal(await suggested('table').locator('.stack-toggle').getAttribute('aria-expanded'), 'true')
   await suggested('table').locator('canvas').waitFor()
+  await checkInline()
+  await page.mouse.move(0, 0)
   await snap('suggestions-kept')
+  await btn('Dismiss Appendix A').click()
+  assert.deepEqual(await headlines(), ['Suggested Table 1'])
   await scrollToPage(4)
   await main.evaluate((el) => el.scrollTo(0, el.scrollHeight))
-  await suggested('equation').waitFor()
+  await suggested('equation').locator('canvas').waitFor()
+  assert.deepEqual(await headlines(), ['Suggested Table 1', 'Suggested Equation (1)'])
+  assert.equal(
+    await suggested('table').locator('.suggestion-badge').getAttribute('title'),
+    'Suggested from page 4',
+  )
+  assert.equal(await saved.first().getAttribute('data-kind'), 'figure')
   await scrollToPage(1)
-  await panel.getByText('Mentioned on p. 1').waitFor()
+  await suggested('equation').waitFor({ state: 'detached' })
+  await suggested('table').getByTitle('Suggested from page 1').waitFor()
   assert.deepEqual(await headlines(), ['Suggested Table 1'])
   await main.locator('[data-target="table.1"]').first().click()
   await saved.nth(1).waitFor()
-  assert.equal(await cards.count(), 0)
+  assert.equal(await panel.count(), 0)
   await btn('Remove Table 1').click()
   assert.equal(await cards.count(), 0, 'Removing a saved card must not immediately suggest it again')
   await page.locator('.titlebutton').click()
@@ -183,6 +222,12 @@ try {
     ['figure'],
   )
   assert.deepEqual(await headlines(), ['Suggested Table 1', 'Suggested Appendix A'])
+  await btn('Pin Appendix A to sidebar').press('Enter')
+  await saved.nth(1).waitFor()
+  assert.equal(await saved.first().getAttribute('data-kind'), 'appendix')
+  assert.equal(await saved.first().locator('.stack-toggle').getAttribute('aria-expanded'), 'false')
+  await checkInline()
+  await btn('Remove Appendix A').click()
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 840, height: 610 })
   await scrollToPage(3)
@@ -193,14 +238,19 @@ try {
   )
   await scrollToPage(4)
   await main.evaluate((el) => el.scrollTo(0, el.scrollHeight))
-  await suggested('equation').waitFor()
-  await snap('suggestions-compact')
-  assert.ok(
-    await panel.evaluate(
-      (el) =>
-        el.scrollWidth <= el.clientWidth && el.offsetHeight <= el.parentElement.clientHeight * 0.41,
-    ),
-  )
+  await suggested('equation').locator('canvas').waitFor()
+  await checkInline()
+  assert.ok(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  const before = await position()
+  const footer = await composer.boundingBox()
+  await suggested('table').locator('canvas').hover()
+  await page.mouse.wheel(0, 320)
+  await page.waitForFunction(() => document.querySelector('.railcontent').scrollTop > 0)
+  assert.equal(await panel.evaluate((el) => el.scrollTop), 0)
+  assert.deepEqual(await composer.boundingBox(), footer)
+  assert.equal(await position(), before)
+  await page.mouse.move(0, 0)
+  await snap('suggestions-narrow')
   await scrollToPage(1)
   await toggle.click()
   await page.waitForTimeout(600)
@@ -216,16 +266,22 @@ try {
   await suggested('figure').first().locator('canvas').waitFor()
   assert.deepEqual(await headlines(), ['Suggested Figure 1', 'Suggested Figure 2', 'Suggested Table S1'])
   assert.equal(await saved.count(), 0)
-  assert.equal(await cards.nth(2).locator('.stack-toggle').getAttribute('aria-expanded'), 'false')
+  await cards.nth(2).locator('canvas').waitFor()
+  assert.equal(await cards.locator('[aria-expanded=true]').count(), 3)
   await btn('Dismiss Figure 1').click()
-  await suggested('equation').waitFor()
+  await suggested('equation').locator('canvas').waitFor()
   assert.deepEqual(await headlines(), [
     'Suggested Figure 2',
     'Suggested Table S1',
     'Suggested Equation (3)',
   ])
-  await btn('Keep Figure 2 in sidebar').click()
+  await btn('Pin Figure 2 to sidebar').click()
   await saved.locator('canvas').waitFor()
+  await scrollToPage(3)
+  await panel.waitFor({ state: 'detached' })
+  assert.match(await saved.innerText(), /Figure 2/)
+  await scrollToPage(1)
+  await suggested('equation').locator('canvas').waitFor()
   await page.getByRole('tab', { name: 'Reading a paper out of order' }).click()
   await suggested('table').waitFor()
   assert.equal(await toggle.getAttribute('aria-checked'), 'true')
@@ -236,7 +292,7 @@ try {
   assert.match(await saved.innerText(), /Figure 2/)
   await toggle.click()
   await page.getByRole('tab', { name: 'Reading a paper out of order' }).click()
-  await panel.locator('[aria-checked=false]').waitFor()
+  await page.locator('.ask-compose [role=switch][aria-checked=false]').waitFor()
   assert.equal(await cards.count(), 0)
   await open(await longTable())
   await page.getByRole('tab', { name: 'Tables across pages' }).waitFor()
@@ -245,10 +301,9 @@ try {
   await suggested('table').locator('canvas').waitFor()
   await page.waitForTimeout(350)
   assert.equal(await suggested('table').locator('canvas').count(), 1)
-  await btn('Keep Table 2 in sidebar').click()
+  await btn('Pin Table 2 to sidebar').click()
   await saved.locator('canvas').nth(2).waitFor()
   assert.equal(await saved.locator('canvas').count(), 3)
-  const rail = page.locator('.railcontent')
   const offset = await rail.evaluate((el) => {
     el.scrollTop = (el.scrollHeight - el.clientHeight) / 3
     return el.scrollTop
@@ -261,7 +316,7 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(externalRequests, [])
   console.log(
-    'Offline viewport suggestions, previews, Keep, Dismiss, scroll protection and preferences passed.',
+    'Offline inline suggestions, composer switch, Pin, Dismiss, scroll protection and preferences passed.',
   )
 } catch (error) {
   await snap('suggestions-failed')

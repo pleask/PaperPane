@@ -12,6 +12,7 @@ import {
   Pin,
   Minimize,
   Type,
+  WandSparkles,
   X,
 } from 'lucide-react'
 import { loc, type Place, type Jump } from './core.ts'
@@ -35,7 +36,7 @@ export function CardView({
   pick,
   promote,
   annotate,
-  keep,
+  suggestion,
   hover,
   setActive,
   close,
@@ -55,7 +56,7 @@ export function CardView({
   pick: Pick
   promote: (card: Card) => void
   annotate: (page: number) => void
-  keep?: (card: Card) => void
+  suggestion?: { from: number; pin: (card: Card) => void }
   hover: (t?: Hover) => void
   setActive: (id?: string) => void
   close: () => void
@@ -115,7 +116,7 @@ export function CardView({
         (lookup ? ' pending' : '')
       }
       data-kind={type}
-      aria-label={keep ? 'Suggested ' + name : name}
+      aria-label={suggestion ? 'Suggested ' + name : name}
       onMouseEnter={() => setActive(loc(card.citation?.ref ?? to))}
       onMouseLeave={() => setActive()}
     >
@@ -139,6 +140,16 @@ export function CardView({
               summary && (card.fold || !clipped) && <span>{summary}</span>
             )}
           </span>
+          {suggestion && (
+            <span
+              className="suggestion-badge"
+              title={'Suggested from page ' + (suggestion.from + 1)}
+              aria-hidden="true"
+            >
+              <WandSparkles size={14} />
+              <span>Suggested</span>
+            </span>
+          )}
         </button>
         {!lookup && to.layout !== 'unplaced' && (
           <button
@@ -154,17 +165,17 @@ export function CardView({
             <ArrowUpRight size={13} />
           </button>
         )}
-        {keep ? (
+        {suggestion ? (
           <button
-            className="keep-reference"
-            aria-label={'Keep ' + name + ' in sidebar'}
-            title="Keep in sidebar"
+            className="pin-reference"
+            aria-label={'Pin ' + name + ' to sidebar'}
+            title="Pin to sidebar"
             onClick={() => {
               capturePosition()
-              keep(current.current)
+              suggestion.pin(current.current)
             }}
           >
-            <Pin size={13} /> Keep
+            <Pin size={13} /> Pin
           </button>
         ) : (
           !lookup &&
@@ -183,7 +194,7 @@ export function CardView({
         )}
         <Icon
           className="stack-remove"
-          label={(keep ? 'Dismiss ' : 'Remove ') + name}
+          label={(suggestion ? 'Dismiss ' : 'Remove ') + name}
           icon={X}
           size={15}
           onClick={close}
@@ -204,7 +215,7 @@ export function CardView({
               book={book}
               to={printed ? { ...to, ...printed } : to}
               excerpt={card.excerpt}
-              preview={!!keep}
+              preview={!!suggestion}
             />
           ) : (
             <>

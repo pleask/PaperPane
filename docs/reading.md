@@ -42,17 +42,21 @@ Clicking a reference or saved highlight again expands it at the top of the sideb
 
 ### Suggested references
 
-Suggestions are off by default. Turn on **Suggest references** in the PDF sidebar or choose **Suggest references as I read** in the document title menu. PaperPane remembers your setting across papers.
+Suggestions are off by default. To turn them on, use the wand in the question box at the bottom of the PDF sidebar. If you’re signed out, the wand is beside **Sign in with ChatGPT**. You can also choose **Suggest references as I read** in the document title menu. PaperPane remembers your choice across papers.
 
-After you pause scrolling, **Suggested** shows up to three references mentioned in the visible text. Figures, tables and equations come first. Sections and appendices start collapsed. When you already have items in **Your sidebar**, all new suggestions start collapsed below them. Click a title to expand it. Suggestions stay still while you use them.
+When you pause scrolling, up to three references mentioned in the visible text appear at the end of the sidebar. A wand beside the title marks each suggestion. Figures, tables and equations open automatically. Sections and appendices start collapsed. Click a title to expand or collapse it.
 
-![PaperPane with Figure 1 saved in Your sidebar and Table 1 under Suggested](suggestions.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="suggestions-dark.png">
+  <img src="suggestions.png" alt="Figure 1 pinned above a suggested table and collapsed appendix, with the wand switch in the question box">
+</picture>
 
-- **Keep** adds the item to your sidebar. For a table that continues onto other pages, the preview shows the first page and **Keep** opens the full table.
+- **Pin** moves a preview to the top of your sidebar and keeps it open or collapsed as you left it. It stays there when you scroll away or switch suggestions off. Pin a multi-page table to see all its pages.
 - **×** dismisses a suggestion for this tab. Turning suggestions off and back on in the tab clears its dismissals. Turning suggestions off leaves your own items in place.
 - The page number opens the source in the main pane. Use **Return** to go back to your paragraph.
+- Previews change as references come into view or scroll away. They stay still while you hover over one, use its keyboard controls or enlarge it.
 
-PaperPane uses the PDF’s links, captions and numbered references on your device. It skips destinations already in view. Scans, ambiguous numbering and unusual layouts can leave gaps. Suggestions work offline without ChatGPT. Only items you keep are added to the saved sidebar and its context for Ask. Ask can still find the same material in the main paper.
+PaperPane uses the PDF’s links, captions and numbered references on your device. It skips destinations already in view. Scans, ambiguous numbering and unusual layouts can leave gaps. Suggestions work offline without ChatGPT. A preview becomes part of the saved sidebar and its context for Ask when you pin it. Ask can still find the same material in the main paper.
 
 ## Saved webpages and folder notes
 
