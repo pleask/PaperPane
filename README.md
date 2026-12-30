@@ -20,7 +20,7 @@ You can read papers and follow references without an account. The first time you
 2. Click **Equation (1)** to see the calculation, then **Appendix A** to check what counts as a mistake. Click a heading in the sidebar to fold it away.
 3. Follow **Vaswani et al. (2017)** to read the cited paper alongside the guide. You can follow citations in that PDF too.
 
-Use the wand in the question box to turn on [**Suggestions**](docs/reading.md#suggested-references). As you scroll the PDF, blue-green previews appear below your own sidebar items. Choose **Pin** to keep one at the top. Suggestions work offline and are off by default.
+Use the wand in the question box to turn on [**Suggestions**](docs/reading.md#suggested-references). As you scroll the PDF, previews marked with a wand appear below your own sidebar items. Choose **Pin** to keep one at the top. Suggestions work offline and are off by default.
 
 To try your own paper, drop it on the window or press **⌘O**. Select text or drag in either margin to open the same menu. Choose **Add to sidebar** after a margin drag to keep the original PDF layout. PaperPane remembers your place and sidebar and reloads the main PDF when you rebuild it.
 

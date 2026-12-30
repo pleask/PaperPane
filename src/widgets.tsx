@@ -192,9 +192,9 @@ export function Help({ close }: { close: () => void }) {
         right to open that page in the main pane.
       </p>
       <p>
-        Use the wand at the bottom of the sidebar to turn on <strong>Suggestions</strong>. Blue-green
-        previews appear below your items and change as you scroll the PDF. Choose <strong>Pin</strong> to
-        keep one at the top or × to dismiss it for this tab. Suggestions work offline.
+        Use the wand at the bottom of the sidebar to turn on <strong>Suggestions</strong>. Previews
+        appear below your items and change as you scroll the PDF. Choose <strong>Pin</strong> to keep one
+        at the top or × to dismiss it for this tab. Suggestions work offline.
       </p>
       {native && (
         <>

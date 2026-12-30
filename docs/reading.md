@@ -44,7 +44,7 @@ Clicking a reference or saved highlight again expands it at the top of the sideb
 
 Suggestions are off by default. To turn them on, use the wand in the question box at the bottom of the PDF sidebar. If you’re signed out, the wand is beside **Sign in with ChatGPT**. You can also choose **Suggest references as I read** in the document title menu. PaperPane remembers your choice across papers.
 
-When you pause scrolling, up to three references mentioned in the visible text appear at the end of the sidebar. Look for the wand and blue-green heading. Figures, tables and equations open automatically. Sections and appendices start collapsed. Click a title to expand or collapse it.
+When you pause scrolling, up to three references mentioned in the visible text appear at the end of the sidebar. A wand beside the title marks each suggestion. Figures, tables and equations open automatically. Sections and appendices start collapsed. Click a title to expand or collapse it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="suggestions-dark.png">
