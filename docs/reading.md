@@ -32,7 +32,20 @@ These options are on by default after sign-in. In the document title menu, switc
 
 ## Using the sidebar
 
-- Select text in either pane. **Add to sidebar** saves just the words. **Pin explanation** keeps the explanation and its sources.
+On page 2 of the built-in guide, select the last sentence of the Figure 1 caption. Choose **Add to sidebar** to keep those words in view as you scroll to the table on page 3. You can also write a note, highlight the sentence or copy it without signing in.
+
+<p align="center">
+  <a href="selection-toolbar.png">
+    <picture>
+      <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="selection-toolbar-detail-dark.png">
+      <source media="(max-width: 600px)" srcset="selection-toolbar-detail.png">
+      <source media="(prefers-color-scheme: dark)" srcset="selection-toolbar-dark.png">
+      <img src="selection-toolbar.png" alt="Selecting the caption opens a toolbar with Add to sidebar, Note, Highlight, Explain, Ask and Copy.">
+    </picture>
+  </a>
+</p>
+
+- Select text in either pane. After [sign-in](#chatgpt-settings), **Ask** starts a question about the selection. If you see an [automatic explanation](../README.md#select-text-for-an-explanation), choose **Pin explanation** to keep it and its sources. If automatic explanations are off, choose **Explain** to request one.
 - Click either margin to select one line or drag to select a full-width strip, even across pages. The same menu opens as when you select text. Choose **Add to sidebar** to keep the original layout, including diagrams and equations. **Copy** takes the selected words, or an image if the strip contains no selectable text. Press **Esc** to dismiss the selection.
 - Hover over a figure, table or equation link to preview the crop. Click the link or the object itself to keep it in the sidebar. Click the cropped image to enlarge it.
 - Hover over a linked footnote number to read the printed note. Click to keep the same crop in the sidebar. When the text or marker can’t be located, follow the link to the original page.

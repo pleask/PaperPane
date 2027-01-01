@@ -23,9 +23,26 @@ Can accuracy rise from 80% to 90% while mistakes fall by half? In the built-in g
 
 [**Suggestions**](docs/reading.md#suggested-references) work offline and are off by default. Turn them on with the wand in the question box. As you scroll, figures, tables and equations appear below your own items. Sections and appendices start folded. Choose **Pin** to keep a suggestion.
 
+## Select text for an explanation
+
+After you [sign in with ChatGPT](docs/reading.md#chatgpt-settings), select the claim about accuracy on page 1. The sample explanation shows why the error rate halves, with Figure 1 from page 2 right below the selected words.
+
+<p align="center">
+  <a href="docs/selection.png">
+    <picture>
+      <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/selection-detail-dark.png">
+      <source media="(max-width: 600px)" srcset="docs/selection-detail.png">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/selection-dark.png">
+      <img src="docs/selection.png" alt="Below the selected sentence, an explanation shows the change from one mistake in five to one in ten, with Figure 1 and a Pin explanation button.">
+    </picture>
+  </a>
+</p>
+
+Choose **Pin explanation** to keep the answer and its sources together. To keep just the words you selected, choose [**Add to sidebar**](docs/reading.md#using-the-sidebar). That works offline too.
+
 ## Check an answer against its source
 
-[Sign in with ChatGPT](docs/reading.md#chatgpt-settings) and press **Ctrl+K** (**⌘K** on Mac) to ask about the paper. The sample answer below links to the table on page 3. You can check the drop from 40 mistakes to 20 while the chart on page 2 stays in view.
+Press **Ctrl+K** (**⌘K** on Mac) to ask a question about the paper. The sample answer below links to the table on page 3. You can check the drop from 40 mistakes to 20 while the chart on page 2 stays in view.
 
 <p align="center">
   <a href="docs/alongside.png">
@@ -38,7 +55,7 @@ Can accuracy rise from 80% to 90% while mistakes fall by half? In the built-in g
   </a>
 </p>
 
-Ask a follow-up, or select a term, equation or author’s name for an explanation or research profile. Click the model name below the question box to change it.
+Ask a follow-up in the same box or click the model name below it to switch models. You can also [select an equation or an author’s name](docs/reading.md#chatgpt-settings) for an explanation or research profile.
 
 ## Follow a citation without losing your place
 
