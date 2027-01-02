@@ -114,7 +114,7 @@ function linkMentions(targets: Map<string, Place | null>, page: number, sheet: S
 const heading =
   /^(?:(?:\d+|[IVX]+)\.?\s+)?(?:references(?: cited)?|bibliography|works cited|literature cited):?$/i
 const entry = /^(?:\[\s*([1-9]\d{0,2})\s*\]|([1-9]\d{0,2})\.(?=\s|$))\s*/
-const publication = /\b(?:1[89]\d{2}|20\d{2})[a-z]?\b|https?:\/\/|arxiv:|10\.\d{4,9}\//i
+const publication = /\b[1-9]\d{3}[a-z]?\b|https?:\/\/|arxiv:|10\.\d{4,9}\//i
 
 // Only accept a sequence starting at 1 under a bibliography heading. A single
 // item or an ordinary decimal list needs additional publication evidence.

@@ -3,25 +3,35 @@ const fs = require('node:fs/promises')
 const { version } = require('../package.json')
 const { join } = require('node:path')
 const { randomUUID, createHash } = require('node:crypto')
+const { publicURL, publicRequest } = require('./public-source.cjs')
+const { rankCopies } = require('./find-paper.cjs')
 const { publication, doiId, titleKey, safeTitle } = require('./publications.mjs')
 const max = 64 * 1024 * 1024
 const inflight = new Map()
 let last = 0
 const valid = (id) =>
   typeof id === 'string' && /^\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}(?:v[1-9]\d{0,3})?$/.test(id)
-async function fetchPaper(id, cache, request = fetch) {
+async function fetchPaper(id, cache, request = publicRequest) {
   if (!valid(id)) throw Error('Invalid arXiv identifier.')
   return fetchSource('https://arxiv.org/pdf/' + id, cache, request)
 }
 // Only accept endpoints we can independently reconstruct. The URL in a PDF is never fetched verbatim.
-async function fetchSource(url, cache, request = fetch, status) {
+async function fetchSource(url, cache, request = publicRequest, status) {
   const item = publication(url)
   if (!item || item.url !== url) throw Error('Unsupported paper link.')
-  const { site, id } = item
+  return fetchCopy(item, cache, request, status)
+}
+
+// General URLs are only admitted by a catalogue or the isolated public
+// search. The renderer cannot pass a URL here through the publication IPC.
+async function fetchCopy(item, cache, request, status) {
+  const { site, id, url } = item
   const name =
     site === 'arXiv' && valid(id)
       ? 'arXiv-' + id
-      : site.replace(' ', '-') + '-' + createHash('sha256').update(url).digest('hex').slice(0, 24)
+      : (item.generic ? 'Source' : site.replace(' ', '-')) +
+        '-' +
+        createHash('sha256').update(url).digest('hex').slice(0, 24)
   const target = join(cache, name + '.pdf')
   // Readers of the same pending file share its transfer and its byte counts.
   const pending = inflight.get(target)
@@ -39,7 +49,7 @@ async function fetchSource(url, cache, request = fetch, status) {
   inflight.set(target, job)
   return job.task
 }
-async function download({ url, site }, target, cache, request, status) {
+async function download({ url, site, generic }, target, cache, request, status) {
   if (
     await fs.stat(target).then(
       (f) => f.isFile(),
@@ -58,7 +68,7 @@ async function download({ url, site }, target, cache, request, status) {
     }
   }
   status('Requesting the PDF from ' + site + '…')
-  const data = await readPDF(url, site, request, status)
+  const data = await readPDF(url, site, request, status, generic)
   status('Checking the PDF from ' + site + '…')
   if (!data.subarray(0, 16).includes('%PDF-') || !data.subarray(-4096).includes('%%EOF'))
     throw Error(site + ' did not return a complete PDF.')
@@ -74,57 +84,128 @@ async function download({ url, site }, target, cache, request, status) {
 }
 // Large papers can take longer than 30 seconds on a slow connection.
 // Stop stalled requests, but let an active transfer keep making progress.
-async function readPDF(url, site, request, status) {
+// Only follow metadata links expressly identifying the full PDF. Never
+// execute document code, render a page or load unrelated page resources.
+function linkedPDF(html, base) {
+  const head = html
+    .slice(0, 512 * 1024)
+    .replace(/<!--[\s\S]*?-->|<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+  for (const [tag] of head.matchAll(/<(?:meta|link)\b[^>]{1,4096}>/gi)) {
+    const attrs = Object.fromEntries(
+      [...tag.matchAll(/\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+))/g)].map(
+        ([, key, a, b, c]) => [key.toLowerCase(), (a ?? b ?? c).replace(/&amp;/gi, '&')],
+      ),
+    )
+    const value = /^citation_pdf_url$/i.test(attrs.name)
+      ? attrs.content
+      : /^application\/pdf$/i.test(attrs.type) && /^(?:alternate|enclosure)$/i.test(attrs.rel)
+        ? attrs.href
+        : undefined
+    const url = publicURL(value, base)
+    if (url && url !== base) return url
+  }
+}
+
+async function readPDF(url, site, request, status, generic = false) {
   const idle = new AbortController()
-  const deadline = AbortSignal.timeout(5 * 60 * 1000)
-  const signal = AbortSignal.any([idle.signal, deadline])
+  const signal = AbortSignal.any([idle.signal, AbortSignal.timeout(5 * 60 * 1000)])
   let timer
-  function progress() {
+  const progress = () => {
     clearTimeout(timer)
     timer = setTimeout(() => idle.abort(), 30000)
   }
-  progress()
+  const seen = new Set()
+  let landing = false
   try {
-    let response
-    try {
-      response = await request(url, {
-        redirect: 'error',
-        credentials: 'omit',
-        signal,
-        headers: {
-          Accept: 'application/pdf, application/octet-stream',
-          'User-Agent': `PaperPane/${version} (user-initiated PDF request)`,
-        },
-      })
-    } catch {
-      throw Error('Could not reach ' + site + '.')
-    }
-    if (!response.ok || !response.body)
-      throw Error(site + ' did not provide a PDF (HTTP ' + response.status + ').')
-    const pieces = []
-    let length = 0,
-      lastUpdate = 0
-    const size = Number(response.headers?.get('content-length'))
-    // Fetch may decode compression. Its content-length then counts different bytes.
-    const total =
-      !response.headers?.get('content-encoding') && size > 0 && size <= max ? size : undefined
-    const message = 'Downloading from ' + site + '…'
-    status(message, 0, total)
-    progress()
-    for await (const piece of response.body) {
+    while (url && seen.size < 6 && !seen.has(url)) {
       signal.throwIfAborted()
-      if (!piece.length) continue
+      seen.add(url)
       progress()
-      length += piece.length
-      if (length > max) throw Error('This download exceeds 64 MB.')
-      if (Date.now() - lastUpdate >= 250 || length === total) {
-        status(message, length, total && length <= total ? total : undefined)
-        lastUpdate = Date.now()
+      let response
+      try {
+        response = await request(url, {
+          redirect: generic ? 'manual' : 'error',
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          signal,
+          headers: {
+            Accept:
+              'application/pdf, application/octet-stream' +
+              (generic ? ', text/html, application/xhtml+xml' : ''),
+            'User-Agent': 'PaperPane/' + version + ' (user-initiated PDF request)',
+          },
+        })
+      } catch (error) {
+        if (error.name === 'AbortError') throw error
+        throw Error('Could not reach ' + site + '.')
       }
-      pieces.push(piece)
+      const discard = async () => response.body?.cancel?.().catch(() => {})
+      if (response.redirected || (response.url && publicURL(response.url) !== url)) {
+        await discard()
+        throw Error('Unexpected redirect from ' + site + '.')
+      }
+      if (generic && [301, 302, 303, 307, 308].includes(response.status)) {
+        await discard()
+        url = publicURL(response.headers.get('location'), url)
+        continue
+      }
+      if (!response.ok || !response.body) {
+        await discard()
+        throw Error(site + ' did not provide a PDF (HTTP ' + response.status + ').')
+      }
+      const mime = (response.headers?.get('content-type') || '').split(';')[0].trim().toLowerCase()
+      const html = /^(?:text\/html|application\/xhtml\+xml)$/.test(mime)
+      if (
+        (html && (!generic || landing)) ||
+        (generic && mime === 'text/plain') ||
+        (mime &&
+          !html &&
+          ![
+            'application/pdf',
+            'application/octet-stream',
+            'binary/octet-stream',
+            'application/x-pdf',
+            'text/plain',
+          ].includes(mime))
+      ) {
+        await discard()
+        throw Error(site + ' did not return a complete PDF.')
+      }
+      const limit = html ? 4 * 1024 * 1024 : max
+      const size = Number(response.headers?.get('content-length'))
+      if (size > limit) {
+        await discard()
+        throw Error(html ? 'The landing page is too large.' : 'This download exceeds 64 MB.')
+      }
+      const total = !response.headers?.get('content-encoding') && size > 0 ? size : undefined
+      const message =
+        (html ? 'Checking the landing page on ' : 'Downloading from ') +
+        (generic ? new URL(url).hostname : site) +
+        '…'
+      status(message, 0, total)
+      const pieces = []
+      let length = 0,
+        lastUpdate = 0
+      for await (const piece of response.body) {
+        signal.throwIfAborted()
+        if (!piece.length) continue
+        progress()
+        length += piece.length
+        if (length > limit)
+          throw Error(html ? 'The landing page is too large.' : 'This download exceeds 64 MB.')
+        if (Date.now() - lastUpdate >= 250 || length === total) {
+          status(message, length, total && length <= total ? total : undefined)
+          lastUpdate = Date.now()
+        }
+        pieces.push(piece)
+      }
+      signal.throwIfAborted()
+      const data = Buffer.concat(pieces)
+      if (!html) return data
+      landing = true
+      url = linkedPDF(data.toString('utf8'), url)
     }
-    signal.throwIfAborted()
-    return Buffer.concat(pieces)
+    throw Error('No safe PDF was linked from ' + site + '.')
   } catch (error) {
     if (signal.aborted) throw Error('The download from ' + site + ' timed out. Please retry.')
     throw error
@@ -180,37 +261,76 @@ async function openAlex(path, request) {
   return JSON.parse(await metadata('https://api.openalex.org/works' + path, 'application/json', request))
 }
 
-// OpenAlex supplies candidate links only. Each still has to pass the same
-// endpoint checks as a publisher link embedded in the original PDF.
-async function tryLocations(records, cache, request, original, failed, status) {
-  const candidates = new Set()
-  for (const record of records) {
-    if (!Array.isArray(record?.locations)) continue
-    for (const location of record.locations) {
-      for (const link of [location?.pdf_url, location?.landing_page_url]) {
-        const item = publication(link)
-        if (item && item.url !== original) candidates.add(item.url)
+const versions = {
+  publishedVersion: 'published',
+  acceptedVersion: 'accepted',
+  submittedVersion: 'preprint',
+}
+function locationCopies(records, original) {
+  const candidates = new Map()
+  for (const row of records) {
+    for (const location of Array.isArray(row?.locations) ? row.locations.slice(0, 30) : []) {
+      for (const address of [location?.pdf_url, location?.landing_page_url]) {
+        const safe = publicURL(address)
+        if (!safe) continue
+        const url = publication(safe)?.url || safe
+        if (url === original || candidates.has(url)) continue
+        // Without a verifiable title, limit a DOI-only lookup to a
+        // reconstructed identifier. An arbitrary URL alone is insufficient.
+        if (!publication(url) && !titleKey(row.title)) continue
+        candidates.set(url, {
+          url,
+          title: typeof row.title === 'string' ? row.title.slice(0, 300) : undefined,
+          version: Object.hasOwn(versions, location.version) ? versions[location.version] : 'unknown',
+          catalogue: true,
+          doi: doiId(row.doi),
+          year: row.publication_year,
+        })
       }
     }
   }
-  for (const candidate of [...candidates].slice(0, 2)) {
+  return [...candidates.values()].slice(0, 12)
+}
+async function tryCopies(copies, cache, request = publicRequest, status, context = {}, failed) {
+  const attempts = copies.slice(0, 6)
+  while (attempts.length) {
+    context.signal?.throwIfAborted()
+    const lead = attempts.shift()
+    const url = publicURL(lead.url)
+    if (!url) continue
     try {
-      return await fetchSource(candidate, cache, request, status)
-    } catch (e) {
-      failed = e
+      const item = publication(url) || { url, site: new URL(url).hostname, generic: true }
+      if (item.generic && !titleKey(lead.title)) continue
+      const file = await fetchCopy(item, cache, request, status)
+      context.signal?.throwIfAborted()
+      context.resolved?.({ ...lead, url, verify: !!lead.title }, attempts)
+      return file
+    } catch (error) {
+      context.signal?.throwIfAborted()
+      if (error.name === 'AbortError') throw error
+      failed = error
     }
   }
-  throw failed || Error('OpenAlex has no supported open copy for this paper.')
+  throw failed || Error('No verifiable open copy for this paper.')
 }
-async function resolvePaper(url, doi, cache, request = fetch, status) {
+async function tryLocations(records, cache, request, original, failed, status, context = {}, hint) {
+  const candidates = locationCopies(records, original)
+  const ranked = await rankCopies(candidates, hint, context.rank, context.signal)
+  return tryCopies(ranked, cache, request, status, context, failed)
+}
+async function resolvePaper(url, doi, cache, request = publicRequest, status, context = {}) {
   if (url !== undefined && (!url || publication(url)?.url !== url))
     throw Error('Unsupported paper link.')
   if (doi !== undefined && (!doi || doiId(doi) !== doi)) throw Error('Invalid DOI.')
   let failed
   if (url) {
     try {
-      return await fetchSource(url, cache, request, status)
+      const file = await fetchSource(url, cache, request, status)
+      context.resolved?.({ url, doi }, [])
+      return file
     } catch (e) {
+      context.signal?.throwIfAborted()
+      if (e.name === 'AbortError') throw e
       failed = e
     }
   }
@@ -220,15 +340,24 @@ async function resolvePaper(url, doi, cache, request = fetch, status) {
     '/https://doi.org/' + doi + '?select=doi,locations,title',
     request,
   ).catch(() => null)
+  context.signal?.throwIfAborted()
   if (doiId(record?.doi)?.toLowerCase() !== doi.toLowerCase())
     throw failed || Error('OpenAlex couldn’t identify this DOI.')
-  return tryLocations([record], cache, request, url, failed, status)
+  return tryLocations([record], cache, request, url, failed, status, context, { doi })
 }
 
 class AmbiguousTitle extends Error {}
 
 // Resolve a unique exact title. Confidence in the top search result alone is insufficient.
-async function lookupTitle(title, cache, request = fetch, hint, onPublisher, status) {
+async function lookupTitle(
+  title,
+  cache,
+  request = publicRequest,
+  hint,
+  onPublisher,
+  status,
+  context = {},
+) {
   if (!safeTitle(title, title)) throw Error('Enter the full title of the paper.')
   const params = new URLSearchParams({
     search: title.trim(),
@@ -243,12 +372,7 @@ async function lookupTitle(title, cache, request = fetch, hint, onPublisher, sta
   const matched = matchRecords(exact, hint)
   const ids = new Set(matched.map((row) => doiId(row.doi)).filter(Boolean))
   if (ids.size === 1) onPublisher?.([...ids][0])
-  // A proceedings page and an arXiv copy may be distinct database records.
-  // Prefer the open preprint, retaining the other locations as fallbacks.
-  const locations = matched.flatMap((row) => (Array.isArray(row.locations) ? row.locations : []))
-  const onArxiv = (l) => [l?.pdf_url, l?.landing_page_url].some((u) => publication(u)?.site === 'arXiv')
-  locations.sort((a, b) => Number(onArxiv(b)) - Number(onArxiv(a)))
-  return tryLocations([{ locations }], cache, request, undefined, undefined, status)
+  return tryLocations(matched, cache, request, undefined, undefined, status, context, hint)
 }
 
 // The query contains the title alone. Compare names and dates locally to
@@ -279,19 +403,25 @@ function matchRecords(exact, hint) {
   )
   if (supported.length === 1) return supported
   if (supported.length > 1) {
-    // A preprint and proceedings entry sometimes abbreviate the names
-    // differently but point to the very same arXiv record.
-    const preprints = supported.map(
-      (row) =>
-        new Set(
-          (Array.isArray(row.locations) ? row.locations : [])
-            .flatMap((loc) => [loc?.landing_page_url, loc?.pdf_url])
-            .map(publication)
-            .filter((item) => item?.site === 'arXiv')
-            .map((item) => item.id.replace(/v\d+$/i, '')),
-        ),
-    )
-    if (preprints.every((ids) => ids.size === 1 && ids.has([...preprints[0]][0]))) return supported
+    // Distinct records may describe the same work. A shared, specific
+    // persistent identifier or attachment is evidence across repositories.
+    const identities = supported.map((row) => {
+      const ids = new Set()
+      const doi = doiId(row.doi)
+      if (doi) ids.add('doi:' + doi.toLowerCase())
+      for (const location of Array.isArray(row.locations) ? row.locations : []) {
+        for (const address of [location?.landing_page_url, location?.pdf_url]) {
+          const safe = publicURL(address)
+          if (!safe) continue
+          const item = publication(safe)
+          if (item)
+            ids.add(item.site + ':' + (item.site === 'arXiv' ? item.id.replace(/v\d+$/i, '') : item.id))
+          else if (address === location?.pdf_url && new URL(safe).pathname !== '/') ids.add(safe)
+        }
+      }
+      return ids
+    })
+    if ([...identities[0]].some((id) => identities.every((set) => set.has(id)))) return supported
     // A sparse catalogue entry may contain only the first surname.
     // Prefer records positively confirmed by a second named author.
     const second = titleKey(hint?.coauthor)
@@ -341,7 +471,7 @@ function arxivMatch(feed, title, hint) {
 // when the user opens several references in quick succession.
 let queue = Promise.resolve()
 let nextQuery = 0
-async function resolveTitle(title, cache, request = fetch, hint, status) {
+async function resolveTitle(title, cache, request = publicRequest, hint, status, context = {}) {
   if (!safeTitle(title, title)) throw Error('Enter the full title of the paper.')
   let publisherDOI, limit
   try {
@@ -354,10 +484,18 @@ async function resolveTitle(title, cache, request = fetch, hint, status) {
         publisherDOI = id
       },
       status,
+      context,
     )
   } catch (error) {
+    context.signal?.throwIfAborted()
     if (error instanceof AmbiguousTitle || error.name === 'AbortError') throw error
     if (error instanceof IndexLimit) limit = error.limit
+  }
+  // Connected readers choose the next public source. The direct feed
+  // remains available for a signed-out user without a web search service.
+  if (context.web) {
+    if (publisherDOI || limit) return { publisherDOI, limit }
+    throw Error('No matching open copy in the catalogue.')
   }
   status?.(limit ? 'OpenAlex is busy. Waiting to try arXiv…' : 'Waiting to check arXiv…')
   const query = queue.then(async () => {
@@ -381,7 +519,10 @@ async function resolveTitle(title, cache, request = fetch, hint, status) {
     () => {},
   )
   try {
-    return await fetchSource(await query, cache, request, status)
+    const url = await query
+    const file = await fetchSource(url, cache, request, status)
+    context.resolved?.({ url, title, version: 'preprint' }, [])
+    return file
   } catch (error) {
     if (error.name === 'AbortError') throw error
     if (error instanceof IndexLimit && (!limit || error.limit.retryAt < limit.retryAt))
@@ -391,4 +532,14 @@ async function resolveTitle(title, cache, request = fetch, hint, status) {
     throw error
   }
 }
-module.exports = { fetchSource, fetchPaper, valid, resolvePaper, lookupTitle, resolveTitle, arxivMatch }
+module.exports = {
+  tryCopies,
+  locationCopies,
+  fetchSource,
+  fetchPaper,
+  valid,
+  resolvePaper,
+  lookupTitle,
+  resolveTitle,
+  arxivMatch,
+}

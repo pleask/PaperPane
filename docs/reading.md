@@ -22,13 +22,13 @@ Click the model name below the question box or choose **AI model** in the docume
 
 If a paper gives a value without explaining what it controls, PaperPane can follow the citation next to it. For example, selecting **β₁ = 0.9, β₂ = 0.999** in the Vision Transformer paper can bring up the update rule in the original Adam paper. Click the source to see the passage as printed or choose **Pin explanation** to keep it alongside the answer.
 
-Select an author’s name in the byline to look up their research. PaperPane uses the paper to help distinguish people who share a name, then checks public sources for their work. The **Web** links let you check the match. If the identity is unclear, try selecting the full name, including any initials.
+Select a name in the byline to look up that person’s work. Check the name in the editable field before choosing **Search publicly**. The reader can use the byline, coauthors and other clues privately to distinguish people who share a name. Inspect the **Web** links to check the match.
 
 For short terms such as **CLIP**, PaperPane can also look for an original paper outside the bibliography. These sources are labelled **Background**.
 
 If the papers still leave a gap, PaperPane can search the web for the concept. For instance, an article may tell you how many steps the authors spent on **linear learning rate warmup** without explaining how the rate changes. An explanation can use a textbook for the definition and the paper for the number of steps. Links marked **Web** show you where the definition came from. Click one to review the address before opening it in your browser. Pinning the explanation keeps the source links available for follow-up questions.
 
-These options are on by default after sign-in. In the document title menu, switch off **Search the web if needed** to restrict explanations to papers. Switch off **Look up terms in other papers** to stay within the current PDF. Closing the highlight cancels any outstanding search.
+When the reader suggests a new topic, author or background title, edit the proposal or decline the search. An approved search may use related public terms. Switch off **Search the web if needed** in the document title menu to keep questions and explanations from requesting new public copies or web sources. You can still ask your model about local material. Turn off **Look up terms in other papers** to keep explanations in the current paper. Closing the highlight cancels the request.
 
 ## Using the sidebar
 
@@ -142,7 +142,7 @@ With **Table 1** open in the guide, ask “How many mistakes did the new method 
 
 1. PaperPane searches the main paper and full PDFs open in the sidebar. It also checks saved passages, sections, figures, equations, tables, margin selections and evidence from earlier answers. A saved excerpt gives access to that excerpt alone. Open the PDF to search the whole paper.
 2. **Follow citations** is on by default. The model can refine the search and select up to 16 references from the main paper and open PDFs. Clear this option to skip new lookups while keeping the main paper and sidebar available.
-3. The model uses previous exchanges to understand follow-ups and links its findings to PDF evidence. For method comparisons it looks for the original descriptions and any changes the citing authors made.
+3. The model can ask for more passages if it has insufficient evidence. For example, it may try “a twofold decrease” when you ask about a 50% reduction. It can use previous exchanges to understand follow-ups and link findings to the underlying PDF evidence.
 
 Each question uses the sidebar as it was when you sent it. Folded items still count. Removing a card leaves it out of future questions. A passage can still turn up in a search of the paper, or in another answer you kept. Each paper has its own conversation.
 
@@ -154,13 +154,17 @@ Hover over **Vaswani et al. (2017)** in the guide to preview _Attention Is All Y
 
 PaperPane first checks for an attachment or a matching PDF you’ve opened before. It never searches unrelated folders on your computer.
 
-When you follow a reference or ask PaperPane to follow citations, it can request a PDF from a supported publisher or look up a DOI on OpenAlex. Many papers give only authors, a title and an abbreviated venue, such as “In NeurIPS”. PaperPane can look up the title on OpenAlex and, if needed, arXiv. It also tries the title if the publisher’s DOI leads to a record with no available PDF. These searches work while signed out. It compares author names and publication dates locally to distinguish papers that share a title and checks the heading of the downloaded PDF before displaying a search result.
+Clicking a citation can contact its publisher or an index using a known identifier or the published title. OpenAlex, direct links and an arXiv fallback can work without a model. Public copies can come from any eligible HTTPS repository, archive or publisher. PaperPane can read a direct PDF or follow a landing page that identifies its PDF in standard metadata.
+
+If a printed reference has an unfamiliar format, expand **Review the title for a public search** after a failed lookup. Type the title or ask the reader to identify it from the entry. Check the proposed wording and choose **Search for this title**. For a private draft, use **Choose a PDF**.
 
 While a citation opens, the sidebar names the service being checked, shows download progress and tells you when the model is searching academic sites or reviewing results. Each search has its own **Cancel** button.
 
 The public indexes limit the number of searches. If OpenAlex asks PaperPane to pause, PaperPane can still search arXiv, open direct links and use PDFs that you have already saved. If the search fails while you’re signed out, the sidebar shows when to retry.
 
-If you’re signed in and the lookup fails, your chosen model can search for an open copy using the published title. Supported sources include arXiv, OpenReview, ACL Anthology, NeurIPS, PMLR, JMLR, CVF and selected university collections. Downloads can take up to five minutes. PaperPane stops a download after 30 seconds without progress or if it exceeds 64 MB. If you already have a copy, choose **Choose a PDF**. A **Publisher** link appears when the citation or a matching record supplies one.
+When you’re signed in, the model can also search for open copies and rank them. PaperPane checks the downloaded heading against the requested title for search results. A conflicting DOI can rule out a copy. An unconfirmed byline, year difference or manuscript version can trigger a choice. Inspect the source, then choose **Use this version** or **Skip this copy** to try another lead. A citation association is saved only after these checks. You can still choose your own PDF.
+
+PDF transfers are limited to 64 MB and five minutes, with a 30-second stall timeout. Downloads can leave files in the local cache even if you decline a version.
 
 ## Model use and limits
 
@@ -168,11 +172,11 @@ The macOS and Linux packages include the native [Codex](https://github.com/opena
 
 Once you’ve signed in with automatic explanations enabled, opening a paper prepares a local Codex process. This starts no model turn and sends no paper content. Each request gets a fresh temporary thread. PaperPane closes the process after five idle minutes or when you quit.
 
-The selected model can receive your question, selection, paper title, headings, citation details, excerpts and cropped images. Questions can also include earlier exchanges from this sidebar. Automatic explanations use the selection and its paper without sending the conversation. With reference lookup enabled, an explanation can check up to two cited papers, even for a selection of numbers, symbols or several lines of text. If the first passages leave a gap, PaperPane can search the same PDF again using more specific terms. For a short named concept it can also suggest one background paper. PaperPane checks suggested copies against the heading in the PDF. Planning and answering run with web search disabled. A public paper title or identifier can be sent to a publisher or index. A separate web search can receive a published paper title to find a PDF, an author’s name and field when you select their name, or a short topic for a definition. That topic may include the words you highlighted. PaperPane asks the planner to leave out private details and only suggest established public concepts. Turn off web lookup before reading sensitive material.
+The selected model may receive your question, selection, title, headings, citation details, excerpts and cropped images. Questions can include earlier exchanges in that sidebar. Automatic explanations use the selection and its paper without the conversation. Planning and answering have no web tool. Where enabled, a lookup can send a citation title or identifier to an index or publisher. Separate search requests can use an approved selection topic, author name or background title and public results. Check the proposed text before approving it. For sensitive work, turn off both automatic explanations and public lookup. Clicking a citation can still contact public services to find the paper.
 
-When you select a researcher’s name, PaperPane searches the web for public profiles and publications. It checks the match against the paper you’re reading. If an initial profile does not establish the connection, PaperPane can try publication records. It leaves the identity unresolved when the evidence points to more than one person. Web searches for an author receive the selected name and a broad subject area. PaperPane can also check an author index by name.
+For people, the public helper receives the approved name. The reader checks profile and publication evidence against the paper. If a name is ambiguous, verify the identity before relying on the answer.
 
-For definitions, PaperPane looks for relevant pages on a list of academic, reference and documentation sites. It requests up to three pages without cookies and uses text it can read on those pages as evidence. If none yields a relevant passage, it tries once more on other sites. This can fail on sites that require a login or JavaScript, when a site blocks access or when the term is ambiguous. As with PDF sources, check any important claim against its source.
+For definitions, the model can choose public sources across subjects and languages. PaperPane fetches up to three candidate pages per round without cookies and checks the quoted text against the retrieved page. It can try again if the first results are unusable. Pages requiring JavaScript or sign-in may fail. A matching quotation verifies what a page says. Check whether the source is authoritative for the claim.
 
 - Questions can be up to 1,400 characters long. PaperPane includes the first 2,400 characters of a selection.
 - PaperPane considers up to 48 sidebar items, favouring recent exchanges and relevant items in longer sessions. Earlier answers share a budget of 20,000 characters.

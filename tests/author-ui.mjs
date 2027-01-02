@@ -99,13 +99,21 @@ try {
     { bytes: Array.from(await doc.save()), name, field, profile, answer },
   )
   await go()
+  const approve = async (value) => {
+    const draft = popup.getByRole('textbox', { name: 'Public search' })
+    await draft.waitFor()
+    assert.equal(await draft.inputValue(), value)
+    await popup.getByRole('button', { name: 'Search publicly' }).click()
+  }
   await select('Leon Silva')
+  await approve('Leon Silva')
   await page.waitForFunction(() => !!window.deliverLate)
   const slow = (await trace()).lookups[0]
-  assert.deepEqual(slow.author, { name: 'Leon Silva', field })
+  assert.deepEqual(slow.author, { name: 'Leon Silva', field: '' })
   assert.ok(slow.token)
   // Replace the selection directly, then let the cancelled response arrive.
   await select(name)
+  await approve(name)
   await complete()
   await page.evaluate(async () => {
     window.deliverLate()
@@ -115,13 +123,13 @@ try {
   assert.deepEqual(first.cancelled, [slow.token])
   assert.equal(first.lookups.length, 2)
   assert.notEqual(first.lookups[1].token, slow.token)
-  assert.deepEqual(first.lookups[1].author, { name, field })
+  assert.deepEqual(first.lookups[1].author, { name, field: '' })
   assert.deepEqual(
     first.calls.map((c) => c.selected),
     ['Leon Silva', name, name],
   )
   assert.ok(first.calls[1].allowAuthor && first.calls[1].local)
-  assert.deepEqual(first.calls[2].author, { name, field })
+  assert.deepEqual(first.calls[2].author, { name, field: '' })
   assert.ok(first.calls[2].hit)
   await popup.getByText(answer, { exact: true }).waitFor()
   assert.match(await popup.locator('.web-link').innerText(), /institute\.example\.edu/)
@@ -140,6 +148,7 @@ try {
     ['Rosa Bell', /author search failed/i],
   ]) {
     await select(person)
+    await approve(person)
     await complete()
     assert.match(await popup.innerText(), reason)
     assert.equal(await popup.locator('.web-link').count(), 0)

@@ -42,8 +42,18 @@ interface Bridge {
   open: () => Promise<Source | null>
   openTabs?: () => Promise<Recent[]>
   closeWindow?: () => Promise<void>
-  publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
+  publication: (
+    url: string | undefined,
+    doi?: string,
+    token?: string,
+    modelId?: string,
+  ) => Promise<Source>
   onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void
+  identifyReference?: (
+    data: { entry: string },
+    token: string,
+    model: string,
+  ) => Promise<{ title: string; author: string; year: string; venue: string; uncertain: boolean }>
   searchConcept?: (concept: string, token: string, modelId?: string) => Promise<WebSource[]>
   searchAuthor?: (
     author: AuthorLookup,
@@ -51,12 +61,21 @@ interface Bridge {
     publications?: boolean,
     modelId?: string,
   ) => Promise<WebSource[]>
-  findPaper: (title: string, token: string, skipSite?: string, modelId?: string) => Promise<Source>
+  findPaper: (
+    title: string,
+    token: string,
+    skipSite?: string,
+    modelId?: string,
+    hint?: { author?: string; year?: number },
+  ) => Promise<Source>
+  acceptPaper?: (ticket: string, id: string, contentId: string) => Promise<void>
+  nextPaper?: (ticket: string, token: string, model: string) => Promise<Source>
   cancelLookup: (token: string) => Promise<void>
   lookupTitle: (
     title: string,
     token: string,
     hint: { author?: string; coauthor?: string; year?: number },
+    modelId?: string,
   ) => Promise<Source | { publisherDOI?: string; limit?: IndexLimit }>
   folderNotes?: (id: string, hash: string) => Promise<Pick<FolderNotes, 'notes' | 'skipped'>>
   saveFolderNote?: (id: string, hash: string, change: unknown) => Promise<void>

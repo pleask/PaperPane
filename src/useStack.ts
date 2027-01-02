@@ -6,7 +6,7 @@ import type { Paper, Source } from './paper.ts'
 import { resolveCitation } from './resolveCitation.ts'
 import type { Research, AskInput } from './researchTypes.ts'
 import { investigate } from './research.ts'
-import { fromFile, explain, native } from './platform.ts'
+import { fromFile, explain, native, stored } from './platform.ts'
 import { isQuestion, raise, slotKey, stamp, type Card } from './stack.ts'
 import type { CitationRequest, Progress } from './Citation.tsx'
 
@@ -25,6 +25,7 @@ export function useStack(
   const snapshots = useRef(new Map<string, Card>())
   const questions = useRef(new Map<string, AbortController>())
   const tasks = useRef(new Map<string, string>())
+  const reviews = useRef(new Map<string, (ok: boolean) => void>())
   const rail = useRef<HTMLDivElement>(null)
   const citationFile = useRef<HTMLInputElement>(null)
   const attachment = useRef<Card | undefined>(undefined)
@@ -76,6 +77,8 @@ export function useStack(
     const token = tasks.current.get(uid)
     if (!token) return
     tasks.current.delete(uid)
+    reviews.current.get(uid)?.(false)
+    reviews.current.delete(uid)
     void native?.cancelLookup(token).catch(() => {})
   }
   useEffect(
@@ -127,6 +130,20 @@ export function useStack(
         token,
         active,
         file,
+        reviewVersion: (copy) =>
+          new Promise((resolve) => {
+            if (!active()) return resolve(false)
+            const decide = (ok: boolean) => {
+              if (reviews.current.get(uid) !== decide) return
+              reviews.current.delete(uid)
+              progress.review = undefined
+              if (active()) edit(uid, (c) => ({ ...c, lookup: { ...progress } }))
+              resolve(ok)
+            }
+            reviews.current.set(uid, decide)
+            progress.review = { ...copy, decide }
+            edit(uid, (c) => ({ ...c, lookup: { ...progress } }))
+          }),
         onPublisher: (doi) => {
           progress.publisherDOI = doi
         },
@@ -195,6 +212,7 @@ export function useStack(
       question,
       selected,
       follow,
+      web: stored('lookUpWeb', true),
       anchor,
       explain: isExplanation,
       mainId: root.id,

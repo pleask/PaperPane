@@ -15,6 +15,8 @@ export const desktopFiles = [
   'note-location.cjs',
   'preload.cjs',
   'publications.mjs',
+  'public-source.cjs',
+  'public-policy.cjs',
   'rank.cjs',
   'reading-files.cjs',
   'research.cjs',

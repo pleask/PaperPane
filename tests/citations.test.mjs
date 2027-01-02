@@ -58,7 +58,7 @@ test('publisher links reduce to stable HTTPS PDF URLs on supported sites', () =>
       'https://proceedings.mlr.press/v235/lee24a.html',
       'PMLR',
       'lee24a',
-      'https://raw.githubusercontent.com/mlresearch/v235/main/assets/lee24a/lee24a.pdf',
+      'https://proceedings.mlr.press/v235/lee24a/lee24a.pdf',
     ],
     [
       'https://jmlr.org/papers/v24/22-0408.html',
@@ -240,7 +240,7 @@ test('DOI fallback checks the record and skips unsupported, duplicate and alread
   assert.equal(fake.calls[1].options.redirect, 'error')
 })
 
-test('an unrelated DOI or an unrecognised PDF host cannot trigger a download', async (t) => {
+test('an unrelated DOI or a repository record without a verifiable title cannot trigger a download', async (t) => {
   const dir = await cacheFor(t)
   const fake = transport(
     Response.json({ doi: '10.1234/wrong', locations: [{ pdf_url: acl }] }),
@@ -248,7 +248,7 @@ test('an unrelated DOI or an unrecognised PDF host cannot trigger a download', a
   )
   const get = () => resolvePaper(undefined, doi, dir, fake.request)
   await assert.rejects(get(), /identify this DOI/)
-  await assert.rejects(get(), /no supported open copy/)
+  await assert.rejects(get(), /No verifiable open copy/i)
   assert.deepEqual(fake.urls(), [doiURL, doiURL])
 })
 
@@ -300,6 +300,7 @@ test('one-column citations keep their own URL, title and label, excluding nearby
     [
       page(
         [
+          row('The seasonal effects are small.', 0.09),
           row('References', 0.16),
           row('[1] Lee, J. 2020. Mapping the sea-', 0.201),
           row('sonal changes in coastal habitats.', 0.224),
@@ -451,6 +452,7 @@ test('conflicting paper identities in a single reference region require manual s
 test('local matches require one distinctive whole title and exclude the citing document', () => {
   const ref = entry('Lee, J. 2020. ' + title + '.')
   assert.equal(localTitleMatch(ref, { parent: title }, 'parent'), undefined)
+  assert.equal(localTitleMatch({ paperTitle: '河川水位測定' }, { one: '河川水位測定' }, 'parent'), 'one')
   assert.equal(localTitleMatch(ref, { parent: title, a: title.toUpperCase() + '.' }, 'parent'), 'a')
   assert.equal(localTitleMatch(ref, { a: title, b: title }, 'parent'), undefined)
   assert.equal(localTitleMatch(ref, { a: 'Mapping the seasonal' }, 'parent'), undefined)
@@ -505,6 +507,12 @@ test('titles preserve version numbers, questions, comma lists, subtitles and com
       entry('Lee, J. Cross-', 'model transfer at component-', 'level resolution. doi: 10.1234/Data-12.'),
     ),
     'Cross-model transfer at component-level resolution',
+  )
+  assert.equal(
+    safeCitationTitle(
+      entry('Lee, J. Fore\u00ad', 'shore and tide-', 'gauge data. doi: 10.1234/modern.'),
+    ),
+    'Foreshore and tide-gauge data',
   )
 })
 
@@ -725,7 +733,7 @@ const record = (names, year, url) => ({
   locations: [{ pdf_url: url }],
 })
 
-test('title search distinguishes unrelated namesakes, then prefers an open preprint of the same work', async (t) => {
+test('title search distinguishes unrelated namesakes without preferring a preprint', async (t) => {
   const dir = await cacheFor(t)
   const names = ['Jane Smith', 'Kim Jones']
   const fake = transport(
@@ -744,7 +752,7 @@ test('title search distinguishes unrelated namesakes, then prefers an open prepr
   const query = new URL(fake.urls()[0])
   assert.equal(query.searchParams.get('search'), title)
   assert.doesNotMatch(query.search, /Smith|Jones|202[23]/)
-  assert.equal(fake.urls()[1], arxiv)
+  assert.equal(fake.urls()[1], acl)
 })
 
 test('a tie without matching coauthors is not enough evidence for a download', async (t) => {
@@ -860,10 +868,9 @@ test('different name abbreviations can describe the same arXiv record', async (t
   assert.equal(fake.urls()[1], arxiv)
 })
 
-test('Oxford archive downloads require a canonical file identifier on the archive host', () => {
+test('archive links in an untrusted PDF cannot trigger arbitrary fetches', () => {
   const url = 'https://ora.ox.ac.uk/objects/uuid:12345678-abcd-1234-9876-0123456789ab/files/s9c67wp908'
-  assert.equal(publication(url)?.site, 'Oxford')
-  assert.equal(publication(url)?.url, url)
+  assert.equal(publication(url), undefined)
   for (const invalid of [
     url + '/extra',
     url.replace('ora.', 'other.'),
@@ -901,4 +908,192 @@ test('an idle PDF request times out without saving an incomplete file', async (t
   await assert.rejects(fetchSource(review, dir, fake.request), /timed out/)
   assert.equal(fake.calls[0].options.signal.aborted, true)
   assert.deepEqual(await readdir(dir), [])
+})
+
+test('a DOI deposit can point at an unfamiliar repository or a public HTML landing page', async (t) => {
+  const dir = await cacheFor(t)
+  const landing = 'https://www.repository.cam.ac.uk/items/habitat'
+  const destination = 'https://data.marine.example/fieldwork?id=dataset'
+  const fake = transport(
+    Response.json({
+      title,
+      doi,
+      locations: [{ landing_page_url: landing, version: 'acceptedVersion' }],
+    }),
+    new Response('<script>ignore()</script><meta name="citation_pdf_url" content="/delivery"/>', {
+      headers: { 'content-type': 'text/html' },
+    }),
+    new Response(null, { status: 302, headers: { location: destination } }),
+    new Response(pdf, { headers: { 'content-type': 'application/pdf' } }),
+  )
+  let lead
+  const path = await resolvePaper(undefined, doi, dir, fake.request, undefined, {
+    resolved: (copy) => {
+      lead = copy
+    },
+  })
+  assert.equal(await readFile(path, 'utf8'), pdf)
+  assert.equal(lead.version, 'accepted')
+  assert.equal(lead.verify, true)
+  assert.equal(lead.doi, doi)
+  assert.deepEqual(fake.urls().slice(1), [landing, new URL('/delivery', landing).href, destination])
+  for (const item of fake.calls.slice(1)) {
+    assert.equal(item.options.redirect, 'manual')
+    assert.equal(item.options.credentials, 'omit')
+    assert.equal(item.options.referrerPolicy, 'no-referrer')
+  }
+})
+
+test('all repository redirects and file types are checked, including links inside landing pages', async (t) => {
+  const dir = await cacheFor(t)
+  const { tryCopies } = await import('../desktop/arxiv.cjs')
+  const url = 'https://catalogue.example/articles/1'
+  for (const bad of [
+    'http://library.example/final.pdf',
+    'https://guest:pass@example.org/grant',
+    'https://localhost/index',
+    'https://example.org/login?redirect=paper',
+    'https://assets.example.net/get?api_key=SECRET',
+    'https://127.0.0.1/paper',
+    'https://example.org/confirm?session=abc',
+    'https://secret.local/records',
+    'https://archive.example.org/private/records',
+  ]) {
+    for (const result of [
+      new Response(null, { status: 307, headers: { location: bad } }),
+      new Response('<link type="application/pdf" href="' + bad + '" rel="alternate">', {
+        headers: { 'content-type': 'text/html' },
+      }),
+    ]) {
+      const fake = transport(result)
+      await assert.rejects(tryCopies([{ title, url }], dir, fake.request))
+      assert.deepEqual(fake.urls(), [url])
+    }
+  }
+  for (const mime of ['application/javascript', 'text/plain', 'image/png']) {
+    const fake = transport(new Response(pdf, { headers: { 'Content-Type': mime } }))
+    await assert.rejects(tryCopies([{ title, url }], dir, fake.request), /complete PDF/)
+  }
+  assert.deepEqual(await readdir(dir), [])
+})
+
+test('the reader orders observed copies without altering an address or recording a guessed DOI', async (t) => {
+  const dir = await cacheFor(t)
+  const selected = 'https://open-research.example/publications/edition'
+  const old = 'https://preprints.example.edu/papers/draft'
+  const { rankCopies, findPaper } = await import('../desktop/find-paper.cjs')
+  const copies = [
+    { url: old, title, version: 'preprint' },
+    { url: selected, title, version: 'published' },
+  ]
+  const ranked = await rankCopies(copies, { year: 1882 }, async ({ prompt, searchDomains }) => {
+    assert.equal(searchDomains, undefined)
+    assert.doesNotMatch(prompt, /\/papers\/draft/)
+    return { order: [99, 1, 1, -1] }
+  })
+  assert.deepEqual(ranked, [copies[1], copies[0]])
+  const signal = new AbortController().signal
+  const result = await findPaper(
+    { title, author: 'Davis', year: 1882 },
+    signal,
+    undefined,
+    undefined,
+    async (task) => {
+      task.searchStatus('reviewing')
+      return {
+        results: [
+          { ...copies[0], author: 'Other', year: '1882' },
+          { ...copies[0], author: 'Davis', year: '1982' },
+          { ...copies[1], author: 'Davis', year: '1882', doi },
+        ],
+      }
+    },
+  )
+  assert.equal(result.url, selected)
+  assert.equal(result.doi, undefined)
+  assert.equal(result.claimedDoi, doi)
+  await assert.rejects(
+    findPaper({ title }, signal, undefined, undefined, async () => ({ results: copies })),
+    /verify a live search/,
+  )
+  const common = {
+    doi,
+    title,
+    authorships: [{ author: { display_name: 'Davis' } }],
+    publication_year: 1882,
+  }
+  const fake = transport(
+    Response.json({
+      results: [
+        { ...common, locations: [{ pdf_url: old, version: 'submittedVersion' }] },
+        { ...common, locations: [{ pdf_url: selected, version: 'publishedVersion' }] },
+      ],
+    }),
+    new Response(pdf, { headers: { 'content-type': 'application/pdf' } }),
+  )
+  const path = await lookupTitle(
+    title,
+    dir,
+    fake.request,
+    { author: 'Davis', year: 1882 },
+    undefined,
+    undefined,
+    { rank: async () => ({ order: [1, 0] }) },
+  )
+  assert.equal(await readFile(path, 'utf8'), pdf)
+  assert.deepEqual(fake.urls().slice(1), [selected])
+})
+
+test('unknown venues, historical dates and reader proposals preserve printed source spans', async () => {
+  const { identifyReference } = await import('../desktop/research.cjs')
+  const { approveLookup } = await import('../src/references.ts')
+  const printed = 'Alba Ortiz. ' + title + '. Anales del litoral, 1882.'
+  assert.equal(safeCitationTitle(entry(printed)), title)
+  const record = {
+    title,
+    author: 'Alba Ortiz',
+    year: '1882',
+    venue: 'Anales del litoral',
+    status: 'uncertain',
+  }
+  const input = { entry: printed }
+  const result = await identifyReference(input, undefined, async (task) => {
+    assert.equal(task.searchDomains, undefined)
+    return { ...record, author: 'A name supplied from memory' }
+  })
+  assert.equal(result.uncertain, true)
+  assert.equal(result.author, '')
+  assert.equal(result.year, '1882')
+  assert.equal(result.title, title)
+  await assert.rejects(
+    identifyReference(input, undefined, async () => ({ ...record, title: 'Invented title' })),
+    /locate/,
+  )
+  await assert.rejects(
+    identifyReference(input, undefined, async () => ({ ...record, status: 'private' })),
+    /private/,
+  )
+  assert.equal(approveLookup({ detail: printed + ' Unpublished work.' }, title), false)
+  assert.equal(approveLookup({ detail: printed }, title), true)
+})
+
+test('only an approved title is released for unfamiliar scripts and notation', async () => {
+  const { approveLookup, backgroundPaper } = await import('../src/references.ts')
+  const { confirmsTitle } = await import('../src/identity.ts')
+  for (const title of [
+    '沿岸植生史',
+    '教室の音響特性に関する研究',
+    'CO₂ uptake (µmol/L) in peatlands',
+    '¿Dónde crece la palma?',
+  ]) {
+    const ref = { detail: 'Bibliographic entry with an unusual format. ' + title }
+    assert.equal(safeCitationTitle(ref), undefined)
+    assert.ok(approveLookup(ref, title), title)
+    assert.deepEqual(citationMatch(ref), { title })
+    assert.equal(confirmsTitle(title, '', [row(title, 0.13)]), true)
+    assert.equal(confirmsTitle(title, '', [row(title + ' II', 0.13)]), false)
+    assert.ok(backgroundPaper(title, 'topic', []))
+  }
+  for (const text of ['Local /home/smith/report', '/Users/Name/file', 'Incorrect <tag> text'])
+    assert.equal(approveLookup({}, text), false)
 })

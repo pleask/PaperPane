@@ -175,3 +175,46 @@
 .selection-scope button:focus-visible {
   outline-color: #e4c7a5;
 }
+
+.public-review {
+  padding: 12px 14px;
+}
+.public-review label {
+  display: grid;
+  gap: 7px;
+  font-weight: 600;
+}
+.public-review input {
+  font: inherit;
+  font-weight: 400;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  background: transparent;
+  padding: 6px 8px;
+  border: 1px solid var(--elvet-input-line);
+  border-radius: 6px;
+  user-select: text;
+}
+.public-review p {
+  font-size: 12px;
+  margin: 6px 0 10px;
+  opacity: 0.8;
+}
+.public-review > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.selection .public-review button {
+  padding: 6px 9px;
+  font-weight: 550;
+  border-radius: 5px;
+}
+.selection .public-review button.primary {
+  color: var(--elvet-on-accent);
+}
+.selection .public-review button.primary:hover:not(:disabled) {
+  color: var(--elvet-on-accent);
+  background: var(--hover);
+}

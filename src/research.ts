@@ -6,7 +6,14 @@ import { currentModel, modelReady } from './model.ts'
 import { backgroundPaper, safeCitationTitle } from './references.ts'
 import { titleKey } from '../desktop/publications.mjs'
 import { resolveCitation, type CitationOptions } from './resolveCitation.ts'
-import { evidenceFor, labels, refsFor, webSelectionEvidence, type Evidence } from './evidence.ts'
+import {
+  evidenceFor,
+  sampleEvidence,
+  labels,
+  refsFor,
+  webSelectionEvidence,
+  type Evidence,
+} from './evidence.ts'
 import { visualEvidence } from './visualEvidence.ts'
 import { regionItem } from './cardEvidence.ts'
 import type {
@@ -38,6 +45,7 @@ import {
 type Context = Pick<CitationOptions, 'books' | 'obtain' | 'indexed' | 'modelId'> & {
   signal: AbortSignal
   sidebar?: Card[]
+  reviewPublic?: (kind: 'name' | 'title' | 'term', suggestion: string) => Promise<string>
   report: (study: Research) => void
 }
 const isVisual = (t: Place) => ['table', 'figure', 'equation', 'region', 'footnote'].includes(t.kind)
@@ -227,26 +235,16 @@ async function imagesFor(rows: Entry[], ctx: Context, max: number) {
 
 // Any selection can need a cited source. Only short, named concepts
 // can prompt a search for a paper outside the current bibliography.
-function canSuggestBackground(term: string) {
-  return (
-    term.length <= 72 &&
-    term.split(' ').length <= 7 &&
-    /\p{L}{2}/u.test(term) &&
-    /^[\p{L}\p{M}\d +–\-‐'’()]+$/u.test(term)
-  )
-}
-// This only enables classification. A public lookup still requires the
-// model to identify a specific author and the desktop bridge to validate it.
+// Author classification is part of the private reader's existing turn.
+// Only apply a size/shape bound here, independent of script and case.
 function possibleName(term: string) {
-  if (term.length > 96 || /^(?:figure|fig|table|section|equation|eq)\.?\s*\d/i.test(term)) return false
-  const name = term.replace(/[\d,;.*†‡§¶⁎∗#✉\s]+$/u, '')
-  const words = name.split(' ')
-  const capitals = words.filter((w) => /[\p{Lu}\p{Lt}\p{Lo}]/u.test(w))
+  const value = term.replace(/[\d,;.*†‡`¶⁎∗#✉\s]+$/u, '')
   return (
-    words.length <= 8 &&
-    (capitals.length >= 2 || capitals.includes(words.at(-1)!)) &&
-    /\p{L}.*\p{L}/u.test(name) &&
-    /^[\p{L}\p{M} .,'’‘ʼ·‐‑–-]+$/u.test(name)
+    term.length <= 120 &&
+    value.split(/\s+/).length <= 12 &&
+    /\p{L}/u.test(value) &&
+    /^[\p{L}\p{M} .,'’‘ʼ·‐‑–-]+$/u.test(value) &&
+    !labels(term).length
   )
 }
 
@@ -265,28 +263,29 @@ function matchesSelection(name: string, term: string, passage: string) {
 }
 
 function missingDefinition(answer: Answer, allowPartial = false) {
-  if (!answer.findings.length || (!allowPartial && answer.limitation.trim())) return true
-  const explanation = answer.findings
-    .map((f) => f.answer)
-    .join(' ')
-    .trim()
-  if (!explanation) return true
-  // A caveat can justify looking for more evidence. It should not erase
-  // a sourced explanation when the paper omits an incidental detail, e.g.
-  // "Warmup increases the learning rate. Its duration is not specified."
-  const gap =
-    /\b(no (?:further |additional |more )?(?:details?|information|explanation|definition)|(?:not|isn’t|isn't|doesn’t|doesn't) (?:further )?(?:defin|explain|describ|specif)|(?:only|merely) (?:mentions?|names?|lists?|refers to))\w*/i
-  if (!allowPartial) return gap.test(explanation)
-  return explanation.split(/(?<=[.!?])\s+/).every((sentence) => gap.test(sentence))
+  return (
+    !answer.findings.some((f) => f.answer.trim()) ||
+    (!allowPartial && (answer.needsSource ?? !!answer.limitation.trim()))
+  )
 }
-
 export async function investigate(book: Paper, base: Research, ctx: Context) {
   const bridge = native
   if (!bridge) throw Error('Use the desktop app to ask about a paper.')
   const { signal, report } = ctx
+  let declined = false
+  async function reviewPublic(kind: 'name' | 'title' | 'term', suggestion: string) {
+    signal.throwIfAborted()
+    if (!base.web || !ctx.reviewPublic || declined) return ''
+    publish({ progress: 'Review the public search', preview: undefined })
+    const value = (await ctx.reviewPublic(kind, suggestion)).trim()
+    signal.throwIfAborted()
+    if (!value) declined = true
+    return value
+  }
   await modelReady
   signal.throwIfAborted()
   const modelId = ctx.modelId ?? currentModel()
+  const localOnly = base.web === false
   let study = base
   const publish = (patch: Partial<Research>) => {
     signal.throwIfAborted()
@@ -311,8 +310,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   const expanded = topicQuery(question, cards)
   const clue = expanded === question ? '' : expanded
   if (clue) main.push(...scoped(book, evidenceFor(book, clue, 4)))
-  if (!main.length && !base.explain)
-    main.push(...scoped(book, evidenceFor(book, 'What is this paper about?', 3)))
+  if (!main.length && !base.explain) main.push(...scoped(book, sampleEvidence(book, 4)))
   const extra = library.search(question + ' ' + (selected || ''), 5)
   if (clue) for (const [i, hits] of library.search(clue, 3).entries()) extra[i].push(...hits)
   const rawGroups = library.groups.map((g) => g.items)
@@ -376,7 +374,6 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   const baseGroups = [anchor, home, ...sides, ...open]
   const local = chooseEvidence(baseGroups, 52000, 60)
   const targets: TargetQuery[] = []
-  const arxivHints = new Map<string, string>()
   const warnings: string[] = []
   if ((ctx.sidebar?.length ?? 0) > cards.length && !base.explain)
     warnings.push('This sidebar is large. I prioritised the newest and most relevant items.')
@@ -482,8 +479,8 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
               indexed: ctx.indexed,
               obtain: ctx.obtain,
               signal: sourceSignal,
+              localOnly,
               modelId,
-              arxivHint: arxivHints.get(t.id),
               onStatus: base.explain
                 ? ({ message }) => publish({ progress: refLabel(ref) + ' · ' + message })
                 : undefined,
@@ -560,12 +557,16 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   const collect = () =>
     chooseEvidence([
       anchor,
+      home.slice(0, 1),
+      localHits,
       home,
       ...targets.map((t) => groups.get(t.id) ?? []),
       webHits,
       ...sides,
       ...open,
     ])
+  const attempted = new Set<string>()
+  const localHits: Entry[] = []
   let lastImageId: string | undefined
   const answerFrom = async (
     rows: Entry[],
@@ -629,6 +630,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       ...request,
       ...frame(rows),
       ...mode,
+      refine: attempted.size < 2 && !webHits.length,
       explain: base.explain,
       nearby:
         !mode.author && base.explain && base.follow && !records.length && base.anchor
@@ -725,8 +727,9 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       complete({ summary: '', findings: [], limitation })
     if (!answer.author?.name || !matchesSelection(answer.author.name, term, rows[0].data.text))
       return unresolved('I couldn’t verify the author’s full name from this selection.')
-    const { name, field } = answer.author
-    const author: AuthorLookup = { name, field }
+    const name = await reviewPublic('name', answer.author.name)
+    if (!name) return unresolved('No name was sent for public search.')
+    const author: AuthorLookup = { ...answer.author, name, field: '' }
     publish({ progress: 'Looking up ' + name + ' in public research profiles…', preview: undefined })
     try {
       await searchWeb((token) => searchAuthor(author, token, undefined, modelId))
@@ -760,9 +763,45 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     if (!findings.length) return unresolved(profile.limitation || undefined)
     return complete({ summary: '', findings, limitation: profile.limitation })
   }
-  const allowBackground = canSuggestBackground(term)
+  const allowBackground = !!base.web && !!term
   const webSearch = base.web && base.explain && base.follow ? bridge.searchConcept : undefined
   const topic = shorten(term, 160)
+  // A retry can only inspect searchable open papers and references
+  // actually retrieved for this question. It cannot dispatch a lookup.
+  const refineLocal = async () => {
+    while (answer.localQuery && attempted.size < 2) {
+      const query = normal(answer.localQuery).slice(0, 320)
+      if (!query || attempted.has(query.toLowerCase())) return
+      attempted.add(query.toLowerCase())
+      publish({ progress: 'Looking for another passage in the open sources…', preview: undefined })
+      const found: Entry[] = []
+      for (const paper of library.searchable) {
+        if (paper.stopped) continue
+        found.push(...entries(scoped(paper, evidenceFor(paper, query, 6, 'explanation'))))
+      }
+      for (const [i, record] of records.entries()) {
+        const paper = record.status === 'ready' && record.bookId && ctx.books.get(record.bookId)
+        if (paper && !paper.stopped) found.push(...sourceEntries(paper, { ...targets[i], query }))
+      }
+      const fresh = found.filter((hit) => !rows.some((r) => r.data.id === hit.data.id))
+      if (!fresh.length) return
+      localHits.unshift(...fresh.slice(0, 12))
+      const more = chooseEvidence([rows.slice(0, 1), localHits, rows])
+      if (!more.some((row) => fresh.includes(row))) return
+      try {
+        const updated = await answerFrom(more)
+        if (updated.findings.length || !answer.findings.length) {
+          rows = more
+          answer = updated
+        } else return
+      } catch (error) {
+        signal.throwIfAborted()
+        warnings.push('Couldn’t check the additional passages. ' + shorten(explain(error), 140))
+        return
+      }
+    }
+  }
+  await refineLocal()
   const refresh = async (requireNewSource = false) => {
     await retrieve()
     const more = collect()
@@ -774,6 +813,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     if (missingDefinition(updated, true) && !missingDefinition(answer, true)) return
     rows = more
     answer = updated
+    await refineLocal()
   }
   if (searchAuthor && targets.length) await refresh()
   // PDF text extraction can flatten or lose a formula. If the missing
@@ -813,7 +853,6 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     originals.has(lead.id) &&
     missingDefinition(answer)
   ) {
-    if (lead.arxiv) arxivHints.set(lead.id, lead.arxiv)
     targets.push({ id: lead.id, topic, query: normal(lead.query + ' ' + topic).slice(0, 420) })
     publish({ preview: undefined })
     await refresh()
@@ -878,7 +917,6 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       if (plan.query) home.push(...entries(scoped(book, evidenceFor(book, query, 5, 'explanation'))))
       const suggestions = [...plan.targets]
       if (matched) {
-        if (plan.arxiv) arxivHints.set(matched.id, plan.arxiv)
         if (!suggestions.some((t) => t.id === matched.id))
           suggestions.unshift({ id: matched.id, topic, query: plan.query })
       }
@@ -916,12 +954,10 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       if (targets.length > records.length || suggestions.length || !pendingBackground)
         await refresh(!!pendingBackground)
       if (background && missingDefinition(answer)) {
-        const ref = backgroundPaper(
-          background,
-          term,
-          [request.title, ...local.map((e) => e.data.text)],
-          plan.arxiv,
-        )
+        const context = [request.title, ...local.map((e) => e.data.text)]
+        const valid = backgroundPaper(background, term, context)
+        const released = valid && (await reviewPublic('title', background))
+        const ref = released && backgroundPaper(released, term, context)
         if (ref) {
           const id = 'r' + (originals.size + 1)
           originals.set(id, { owner: book, ref })
@@ -933,9 +969,8 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
       signal.throwIfAborted()
       warnings.push('The additional source lookup failed. ' + shorten(explain(error), 150))
     }
-    // Use only the planner's public topic, never the selection, a local
-    // query, a document title or a question as a web-search fallback.
-    const needsWeb = webSearch && concept && missingDefinition(answer)
+    if (webSearch && concept && missingDefinition(answer)) concept = await reviewPublic('term', concept)
+    const needsWeb = webSearch && !!concept && missingDefinition(answer)
     let webProblem = ''
     if (needsWeb) {
       publish({ progress: 'Searching the web for an explanation…', preview: undefined })
@@ -963,6 +998,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
         findings: [],
         limitation: [
           limitation,
+          declined ? 'Kept the suggested search private.' : '',
           failed.length
             ? 'I couldn’t open ' + failed.map((r) => refLabel(r.ref)).join(' or ') + '.'
             : '',

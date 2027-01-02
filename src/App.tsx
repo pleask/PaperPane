@@ -375,7 +375,7 @@ function Workspace({ tab, tabs, account, activeSide, choose, watches, fail }: Wo
       })
     loading.current.set(p, task)
     books.current.set(p.id, p)
-    if (native)
+    if (native && !src.approval)
       void p.firstPageIndexed.then(() => {
         if (p.stopped || books.current.get(p.id) !== p) return
         const filename = p.name.replace(/\.(pdf|html?)$/i, '')
@@ -1238,6 +1238,15 @@ function Desk({
           >
             <Logo />
             <span>{book.title}</span>
+            {book.publicCopy?.version && book.publicCopy.version !== 'unknown' && (
+              <small title={'Version reported by the lookup · ' + book.publicCopy.url}>
+                {
+                  { preprint: 'Preprint', accepted: 'Accepted manuscript', published: 'Published' }[
+                    book.publicCopy.version
+                  ]
+                }
+              </small>
+            )}
             <ChevronDown size={14} />
           </button>
           {menu && (
@@ -1275,6 +1284,7 @@ function Desk({
                       for (const k of Object.keys(localStorage))
                         if (
                           k.startsWith('source:') ||
+                          k.startsWith('verified-copy:') ||
                           k === 'titles' ||
                           (/^paperpane\.v[12]:/.test(k) && !ids.some((id) => k === sessionKey(id)))
                         )
@@ -1324,7 +1334,11 @@ function Desk({
                   <button
                     role="menuitemcheckbox"
                     aria-checked={lookUpTerms}
-                    title="For missing definitions, check the references and look for an original paper online by title"
+                    title={
+                      !lookUpWeb
+                        ? 'Check locally available references only'
+                        : 'For missing definitions, check the references and review suggested background searches'
+                    }
                     onClick={() => {
                       save('lookUpTerms', !lookUpTerms)
                       setLookUpTerms(!lookUpTerms)
@@ -1342,7 +1356,7 @@ function Desk({
                       disabled={!lookUpTerms}
                       title={
                         lookUpTerms
-                          ? 'Search the web for a selected author’s name and field or for a term the papers don’t explain'
+                          ? 'Review suggested names, terms and titles before public search'
                           : 'Enable paper lookup to use web sources'
                       }
                       onClick={() => {
@@ -1649,6 +1663,7 @@ function Desk({
               window.getSelection()?.removeAllRanges()
             }
           }}
+          review={explanation.review}
           explain={connected ? explanation.run : () => showAccount('explain')}
         />
       )}

@@ -42,3 +42,18 @@ export async function launch(width = 1390, height = 940) {
   const btn = (label) => page.getByRole('button', { name: label, exact: true }).first()
   return { browser, page, errors, externalRequests, go, ready, snap, open, btn }
 }
+
+const lum = (rgb) =>
+  rgb
+    .slice(0, 3)
+    .map((c) => c / 255)
+    .reduce(
+      (sum, v, i) =>
+        sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
+      0,
+    )
+export function contrastRatio(foreground, background) {
+  const l1 = lum(foreground),
+    l2 = lum(background)
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+}

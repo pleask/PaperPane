@@ -9,7 +9,7 @@ const companion = require('./companion.cjs')
 const { takeLocation } = require('./note-location.cjs')
 const { documents, supported } = require('./launch.cjs')
 const { prepareSnapshot } = require('./snapshot.cjs')
-const { planResearch, answerResearch } = require('./research.cjs')
+const { planResearch, answerResearch, identifyReference } = require('./research.cjs')
 const researchers = new Map()
 const { createReader } = require('./terra-session.cjs')
 const { modelPreference, modelInfo } = require('./models.cjs')
@@ -19,7 +19,8 @@ const { findPaper } = require('./find-paper.cjs')
 const { searchConcept } = require('./web-source.cjs')
 const { searchAuthor } = require('./author-source.cjs')
 const searches = new Map()
-const { resolvePaper, resolveTitle } = require('./arxiv.cjs')
+const { lookupRequest } = require('./public-source.cjs')
+const { tryCopies, resolvePaper, resolveTitle } = require('./arxiv.cjs')
 const root = path.resolve(__dirname, '../dist')
 const linux = process.platform === 'linux'
 const selfTest = process.argv.includes('--self-test')
@@ -109,7 +110,7 @@ try {
   if (Array.isArray(parsed))
     library = parsed.filter((x) => typeof x.path === 'string' && supported(x.path))
 } catch {}
-function remember(file) {
+function fileRecord(file, publicCopy) {
   const abs = path.resolve(file)
   if (!supported(abs)) throw Error('Please choose a PDF or a saved webpage.')
   const item = {
@@ -117,6 +118,12 @@ function remember(file) {
     name: path.basename(abs),
     path: abs,
   }
+  const previous = library.find((f) => f.id === item.id)
+  if (publicCopy || previous?.publicCopy) item.publicCopy = publicCopy || previous.publicCopy
+  return item
+}
+function remember(file, publicCopy) {
+  const item = fileRecord(file, publicCopy)
   library = [item, ...library.filter((f) => f.id !== item.id)].slice(0, 100)
   save()
   return item
@@ -126,8 +133,8 @@ function save() {
   fs.writeFileSync(db + '.tmp', JSON.stringify(library), { mode: 0o600 })
   fs.renameSync(db + '.tmp', db)
 }
-async function read(id) {
-  const item = library.find((f) => f.id === id)
+async function read(id, preview) {
+  const item = preview || library.find((f) => f.id === id)
   if (!item) throw Error('Open this document again from your computer.')
   const html = /\.html?$/i.test(item.name)
   const stat = await fsp.stat(item.path)
@@ -138,6 +145,11 @@ async function read(id) {
   const localCopy = path.dirname(item.path) !== path.join(app.getPath('userData'), 'Sources')
   // The reader layout may change. Folder notes always identify the original file.
   const contentId = createHash('sha256').update(data).digest('hex')
+  // An old URL or DOI must never be attached to a replacement at this path.
+  if (!preview && item.publicCopy && item.publicCopy.contentId !== contentId) {
+    delete item.publicCopy
+    save()
+  }
   let imported, folder, notice
   if (localCopy) {
     try {
@@ -174,10 +186,11 @@ async function read(id) {
   if (html && imported?.empty)
     throw Error('This snapshot only recorded a PDF viewer. Open the attached PDF in PaperLedge.')
   const display = html ? await prepareSnapshot(data, imported) : { bytes: data }
-  ledge.opened(id, contentId)
+  if (!preview) ledge.opened(id, contentId)
   return {
     id,
     name: item.name,
+    ...(item.publicCopy && { publicCopy: item.publicCopy }),
     data: new Uint8Array(display.bytes),
     stamp: stat.mtimeMs,
     localCopy,
@@ -365,10 +378,87 @@ async function withLookup(token, run) {
     searches.delete(token)
   }
 }
-async function search(token, run) {
-  const file = await withLookup(token, run)
-  if (file?.publisherDOI || file?.limit) return file
-  return read(remember(file).id)
+// Only a verified discovery operation can issue continuations. If the
+// renderer rejects a PDF's heading it can try the next observed lead
+// without asking for a second search or passing a URL over IPC.
+// Leave a candidate out of Recents until
+// the renderer has verified the first page. A ticket only names a specific
+// cached file from this lookup. The renderer cannot supply its own path.
+const proposedCopies = new Map()
+handle('paper-accept', async (ticket, id, contentId) => {
+  const candidate = proposedCopies.get(ticket)
+  proposedCopies.delete(ticket)
+  if (
+    !candidate ||
+    candidate.id !== id ||
+    candidate.contentId !== contentId ||
+    Date.now() > candidate.until
+  )
+    throw Error('This PDF preview expired. Try the search again.')
+  const actual = await fsp.lstat(candidate.file)
+  if (!actual.isFile() || actual.mtimeMs !== candidate.stamp || actual.size !== candidate.size)
+    throw Error('The saved PDF changed. Try again.')
+  const handle = await fsp.open(candidate.file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  try {
+    const current = await handle.stat()
+    if (
+      !current.isFile() ||
+      current.size !== candidate.size ||
+      current.ino !== actual.ino ||
+      current.dev !== actual.dev
+    )
+      throw Error('The saved PDF changed. Try again.')
+    const digest = createHash('sha256')
+    for await (const chunk of handle.createReadStream({ autoClose: false })) digest.update(chunk)
+    if (digest.digest('hex') !== contentId) throw Error('The saved PDF changed. Try again.')
+  } finally {
+    await handle.close()
+  }
+  remember(candidate.file, candidate.copy && { ...candidate.copy, contentId })
+  ledge.opened(id, contentId)
+})
+const remainingCopies = new Map()
+const sourceCache = () => path.join(app.getPath('userData'), 'Sources')
+async function search(token, model, run) {
+  const connected = !account || account.state.status === 'signedIn'
+  return withLookup(token, async (signal, status) => {
+    let copy,
+      remaining = []
+    const context = {
+      signal,
+      web: connected,
+      rank: connected ? forModel(codexJson, model) : undefined,
+      resolved: (candidate, rest) => {
+        copy = candidate
+        remaining = rest
+      },
+    }
+    const file = await run(signal, status, context)
+    signal.throwIfAborted()
+    if (file?.publisherDOI || file?.limit) return file
+    const item = fileRecord(file, copy)
+    const source = await read(item.id, item)
+    signal.throwIfAborted()
+    const approval = randomBytes(24).toString('hex')
+    proposedCopies.set(approval, {
+      file,
+      copy,
+      id: item.id,
+      contentId: source.contentId,
+      stamp: source.stamp,
+      size: source.data.byteLength,
+      until: Date.now() + 10 * 60000,
+    })
+    if (proposedCopies.size > 60) proposedCopies.delete(proposedCopies.keys().next().value)
+    source.approval = approval
+    if (remaining.length) {
+      const ticket = randomBytes(24).toString('hex')
+      remainingCopies.set(ticket, { remaining, model, until: Date.now() + 5 * 60000 })
+      if (remainingCopies.size > 24) remainingCopies.delete(remainingCopies.keys().next().value)
+      source.nextLead = ticket
+    }
+    return source
+  })
 }
 handle('search-author', (author, token, publicationsOnly, model) => {
   requireAccount()
@@ -385,64 +475,41 @@ handle('search-author', (author, token, publicationsOnly, model) => {
 handle('search-concept', (concept, token, model) => {
   requireAccount()
   return withLookup(token, (signal, status) =>
-    searchConcept(
-      concept,
-      signal,
-      status,
-      (url, options) => net.fetch(url, options),
-      forModel(codexJson, model),
-    ),
+    searchConcept(concept, signal, status, undefined, forModel(codexJson, model)),
   )
 })
-handle('find-paper', async (title, token, skipSite, model = models.get()) => {
+handle('find-paper', async (title, token, skipSite, model = models.get(), hint) => {
   requireAccount()
-  return search(token, async (signal, status) => {
-    const result = await findPaper({ title, skipSite }, signal, status, model)
-    signal.throwIfAborted()
-    return resolvePaper(
-      result.url,
-      undefined,
-      path.join(app.getPath('userData'), 'Sources'),
-      (url, opts) =>
-        net.fetch(url, {
-          ...opts,
-          signal: AbortSignal.any([opts.signal, signal]),
-        }),
+  return search(token, model, async (signal, status, context) => {
+    const { alternatives = [], ...lead } = await findPaper(
+      { title, skipSite, author: hint?.author, year: hint?.year },
+      signal,
       status,
+      model,
     )
+    return tryCopies([lead, ...alternatives], sourceCache(), lookupRequest(signal), status, context)
   })
 })
+handle('paper-next', (ticket, token, model = models.get()) => {
+  const pending = remainingCopies.get(ticket)
+  remainingCopies.delete(ticket)
+  if (!pending || pending.model !== model || Date.now() > pending.until)
+    throw Error('This search has expired. Try again.')
+  return search(token, model, (signal, status, context) =>
+    tryCopies(pending.remaining, sourceCache(), lookupRequest(signal), status, context),
+  )
+})
 handle('cancel-lookup', (token) => searches.get(token)?.abort())
-handle('paper-title', (title, token, hint) =>
-  search(token, (signal, status) =>
-    resolveTitle(
-      title,
-      path.join(app.getPath('userData'), 'Sources'),
-      (address, options) => {
-        signal.throwIfAborted()
-        return net.fetch(address, { ...options, signal: AbortSignal.any([signal, options.signal]) })
-      },
-      hint,
-      status,
-    ),
+handle('paper-title', (title, token, hint, model = models.get()) =>
+  search(token, model, (signal, status, context) =>
+    resolveTitle(title, sourceCache(), lookupRequest(signal), hint, status, context),
   ),
 )
-handle('publication', async (url, doi, token) => {
-  const open = (signal, status) =>
-    resolvePaper(
-      url,
-      doi,
-      path.join(app.getPath('userData'), 'Sources'),
-      (address, options) =>
-        net.fetch(
-          address,
-          signal ? { ...options, signal: AbortSignal.any([signal, options.signal]) } : options,
-        ),
-      status,
-    )
-  if (token !== undefined) return search(token, open)
-  return read(remember(await open()).id)
-})
+handle('publication', async (url, doi, token, model = models.get()) =>
+  search(token ?? require('node:crypto').randomUUID(), model, (signal, status, context) =>
+    resolvePaper(url, doi, sourceCache(), lookupRequest(signal), status, context),
+  ),
+)
 // Exports always go through the native save panel. The renderer supplies
 // bytes or Markdown, never a destination path.
 handle('export-notes', async (title, contents) => {
@@ -513,6 +580,8 @@ handle('clear', async (ids = []) => {
   const keep = new Set(Array.isArray(ids) ? ids : [])
   library = library.filter((f) => watched.has(f.id) || keep.has(f.id))
   save()
+  proposedCopies.clear()
+  remainingCopies.clear()
   await ledge.clear(keep).catch(() => {})
 })
 handle('unwatch', (id) => {
@@ -550,6 +619,7 @@ handle('external', async (value) => {
   return shell.openExternal(url.href)
 })
 for (const [channel, handler] of [
+  ['identify-reference', identifyReference],
   ['plan-research', planResearch],
   ['answer-research', answerResearch],
 ]) {

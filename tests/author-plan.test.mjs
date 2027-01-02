@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { answerResearch } from '../desktop/research.cjs'
 
-const author = { name: 'Zoë Tan', field: 'computer vision' }
+const author = { name: 'Zoë Tan', field: '' }
 const anchor = {
   id: 'e1',
   source: 'main',
@@ -61,8 +61,8 @@ test('an author is a search lead even when the paper already lists their name', 
       assert.equal(searchDomains, undefined)
       assert.match(prompt, /public profile/)
       assert.ok(schema.required.includes('author'))
-      assert.ok(schema.properties.author.properties.field.enum.includes(author.field))
-      assert.ok(!schema.properties.author.properties.field.enum.includes(lookup.title))
+      assert.equal(schema.properties.author.properties.field, undefined)
+      assert.equal(schema.properties.author.properties.mononym.type, 'boolean')
       onDelta?.(JSON.stringify({ evidence: ['e1'], answer: byline.answer }))
       return { ...byline, author: { ...author, email: 'test@example.com', title: lookup.title } }
     },
@@ -78,6 +78,8 @@ test('only the selected identity can cross into a public author lookup', async (
   for (const selected of ['Zoë Tan¹', 'Tan', 'Zoë Tan*']) {
     assert.deepEqual((await answer({ ...lookup, selected }, byline)).author, author)
   }
+  for (const field of [lookup.title, 'University of Example', 'Private study title'])
+    assert.equal((await answer(lookup, { ...byline, author: { ...author, field } })).author.field, '')
   const other = { ...anchor, text: 'Other researcher. Sam Reader and John Tan.' }
   for (const change of [
     { selected: 'Adam' },
@@ -105,8 +107,7 @@ test('only the selected identity can cross into a public author lookup', async (
   assert.equal(unresolved.lookup, undefined)
   for (const bad of [
     { ...author, name: 'Sam Reader' },
-    { ...author, field: lookup.title },
-    { ...author, field: 'University of Example' },
+
     { ...author, name: 'Zoë Tan\nsecret' },
   ])
     assert.ok(!(await answer(lookup, { ...byline, author: bad })).author)
@@ -161,10 +162,10 @@ test('disabled lookup and incidental names preserve ordinary selection behaviour
   for (const allowAuthor of [false, true]) {
     const r = await answerResearch({ ...input, allowAuthor }, undefined, async ({ schema, prompt }) => {
       assert.equal(schema.required.includes('author'), allowAuthor)
-      assert.match(prompt, /dataset/)
-      assert.match(prompt, /institution/)
-      assert.match(prompt, /hyperparameter/)
-      return { ...result, author }
+      assert.match(prompt, /meaning and significance/)
+      assert.match(prompt, /units/)
+      assert.ok(schema.required.includes('localQuery'))
+      return { ...result, author: { name: '', mononym: false } }
     })
     assert.equal(r.author, undefined)
     assert.equal(r.findings[0].answer, explanation)
@@ -225,10 +226,8 @@ test('profiles fail closed for namesakes, unchecked citations and byline-only an
     { identity: 'unverified' },
     { evidence: ['e1'] },
     { evidence: ['e2', 'e42'] },
-    { answer: byline.answer },
-    { answer: 'Zoë Tan is a researcher and co-author of this paper.' },
-    { answer: 'Zoë Tan coauthored this paper. The paper introduces a new method for tracking.' },
-    { answer: 'Zoë Tan is a professor listed as the corresponding author.' },
+    { identity: 'byline', answer: byline.answer },
+    { identity: 'byline', answer: 'Zoë Tan est l’une des autrices.' },
   ]) {
     const r = await answer(synthesis, { ...profile, ...change })
     assert.deepEqual(r.findings, [])

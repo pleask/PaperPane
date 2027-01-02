@@ -1,8 +1,10 @@
 import { ExternalLink, FolderOpen, LoaderCircle, RotateCw } from 'lucide-react'
 import type { Target } from './Viewer'
 import { native, type LookupUpdate } from './platform'
-import { modelName } from './model.ts'
-import { useState, useEffect } from 'react'
+import type { VersionCheck } from './resolveCitation.ts'
+import { approveLookup } from './references.ts'
+import { currentModel, modelName } from './model.ts'
+import { useRef, useState, useEffect } from 'react'
 
 export type CitationRequest = Target
 export type Progress = {
@@ -13,6 +15,7 @@ export type Progress = {
   agent?: boolean
   titleLookup?: boolean
   publisherDOI?: string
+  review?: VersionCheck & { decide: (use: boolean) => void }
 }
 
 function elapsed(since: number) {
@@ -37,6 +40,78 @@ function Activity({ started, status }: Pick<Progress, 'started' | 'status'>) {
       {seconds >= 3 && <small aria-hidden="true">{seconds}s</small>}
       {!!total && <progress aria-label="PDF download" max={total} value={received ?? 0} />}
     </>
+  )
+}
+function LookupReview({ to, retry }: { to: CitationRequest['to']; retry: () => void }) {
+  const [draft, setDraft] = useState(to.paperTitle || '')
+  const [info, setInfo] = useState('')
+  const [busy, working] = useState(false)
+  const current = useRef('')
+  function stop() {
+    if (current.current) void native?.cancelResearch(current.current)
+    current.current = ''
+  }
+  useEffect(() => () => stop(), [])
+  async function identify() {
+    if (busy) {
+      stop()
+      working(false)
+      return
+    }
+    const token = crypto.randomUUID()
+    current.current = token
+    working(true)
+    setInfo('')
+    try {
+      const data = await native!.identifyReference!({ entry: to.detail! }, token, currentModel())
+      if (token !== current.current) return
+      setDraft(data.title)
+      setInfo(
+        [data.uncertain ? 'Uncertain match' : '', data.author, data.year, data.venue]
+          .filter(Boolean)
+          .join(' · '),
+      )
+    } catch (error) {
+      if (current.current === token)
+        setInfo(error instanceof Error ? error.message : 'Couldn’t identify the reference.')
+    } finally {
+      if (token === current.current) {
+        working(false)
+        current.current = ''
+      }
+    }
+  }
+  return (
+    <details className="lookup-review">
+      <summary>Review the title for a public search</summary>
+      <blockquote>{to.detail}</blockquote>
+      <button className="tlink" onClick={identify}>
+        {busy ? 'Stop checking' : 'Identify with ' + modelName()}
+      </button>
+      <p>Only this entry goes to the reader. Check the title below before searching public sources.</p>
+      {info && <p role="status">{info}</p>}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!approveLookup(to, draft)) {
+            setInfo('This entry or title may be private. Choose a local PDF instead.')
+            return
+          }
+          retry()
+        }}
+      >
+        <input
+          aria-label="Public lookup title"
+          value={draft}
+          maxLength={300}
+          disabled={busy}
+          onChange={(event) => setDraft(event.currentTarget.value)}
+        />
+        <button className="primary" disabled={!draft.trim() || busy}>
+          Search for this title
+        </button>
+      </form>
+    </details>
   )
 }
 export function CitationStatus({
@@ -68,6 +143,33 @@ export function CitationStatus({
         : to.doi
           ? 'Looking up the DOI…'
           : 'Finding the paper…'
+  if (!error && progress.review) {
+    const { title, url, heading, reason, decide } = progress.review
+    const host = URL.canParse(url) ? new URL(url).hostname : 'Source'
+    return (
+      <section className="citation-status">
+        <strong>Is this the version you want?</strong>
+        {title !== to.paperTitle && <p>{title}</p>}
+        <p role="status">{reason}</p>
+        {heading && heading.toLowerCase() !== title.toLowerCase() && <blockquote>{heading}</blockquote>}
+        <div className="lookup-links">
+          <button className="primary" onClick={() => decide(true)}>
+            Use this version
+          </button>
+          <button className="tlink" onClick={() => external(url)}>
+            <ExternalLink size={13} />
+            {host}
+          </button>
+          <button className="tlink" onClick={() => decide(false)}>
+            Skip this copy
+          </button>
+          <button className="tlink" onClick={stop}>
+            Cancel
+          </button>
+        </div>
+      </section>
+    )
+  }
   if (!error)
     return (
       <div className="citation-status loading">
@@ -84,6 +186,9 @@ export function CitationStatus({
   return (
     <section className="citation-status">
       <p role="status">{error}</p>
+      {native?.identifyReference && to.detail && (
+        <LookupReview key={to.key || to.detail} to={to} retry={retry} />
+      )}
       {!native && to.detail && <blockquote>{to.detail}</blockquote>}
       <div className="lookup-links">
         <button className="primary" onClick={attach}>

@@ -38,7 +38,10 @@ function mockCli(t, options = {}) {
           options.abort()
           return
         }
-        for (const chunk of options.events ?? []) proc.stdout.write(chunk)
+        for (const chunk of options.events ?? [
+          '{"type":"item.completed","item":{"type":"web_search"}}\n',
+        ])
+          proc.stdout.write(chunk)
         const out = args[args.indexOf('--output-last-message') + 1]
         fs.writeFileSync(out, options.raw ?? JSON.stringify(options.reply ?? { title, url }))
       }
@@ -96,7 +99,7 @@ test('only citation fields reach a restricted, ephemeral Terra web search', asyn
   ])
     assert.ok(exec.args.includes(arg), arg)
   const domains = exec.args.find((arg) => arg.startsWith('tools.web_search.allowed_domains='))
-  assert.ok(domains.includes('"arxiv.org"'))
+  assert.equal(domains, undefined)
   for (const feature of [
     'shell_tool',
     'plugins',
@@ -109,7 +112,7 @@ test('only citation fields reach a restricted, ephemeral Terra web search', asyn
     'multi_agent_v2',
   ])
     assert.equal(exec.args[exec.args.indexOf(feature) - 1], '--disable', feature)
-  assert.deepEqual(exec.schema.required, ['title', 'url'])
+  assert.deepEqual(exec.schema.required, ['results'])
   assert.equal(exec.schema.additionalProperties, false)
 })
 test('unsafe or ambiguous links and near matches cannot pass the lookup', async (t) => {
@@ -125,8 +128,8 @@ test('unsafe or ambiguous links and near matches cannot pass the lookup', async 
     'javascript:alert(1)',
     'https://openreview.net/pdf?id=paper123&id=paper234',
     'https://127.0.0.1/abs/2209.15430',
-    'https://raw.githubusercontent.com/attacker/paper.pdf',
-    'https://arxiv.org/pdf/2219.15430',
+    'https://unknown.example/research?session=token',
+    'https://localhost/document.pdf',
   ]) {
     options.reply = { title, url: link }
     await assert.rejects(findPaper(citation), /unsupported paper link/)
@@ -147,7 +150,7 @@ test('supported landing pages produce only the reconstructed HTTPS PDF', async (
   mockCli(t, options)
   for (const link of [
     url + '?utm_source=chatgpt.com',
-    'https://openreview.net/forum?id=abcdef&next=elsewhere',
+    'https://openreview.net/forum?id=abcdef&utm_source=elsewhere',
     'https://aclanthology.org/2023.acl-long.1/',
     'https://proceedings.mlr.press/v235/smith24a.html',
   ]) {
@@ -165,7 +168,7 @@ test('bad citation fields and pre-cancelled requests never start Codex', async (
     {},
     { title: 'short' },
     { title: 'X'.repeat(301) },
-    { title, year: 2024 },
+    { title, year: 'no date' },
     { title, author: {} },
     { title, year: '2024; shutdown' },
     { title, author: 'Private\naddress' },
@@ -208,15 +211,15 @@ test('local passage reranking still disables search', async (t) => {
   assert.ok(calls[1].args.includes('web_search="disabled"'))
   assert.ok(!calls[1].args.includes('web_search="live"'))
 })
-test('a blocked publisher and all its aliases are excluded from search and rejected on return', async (t) => {
+test('the previous source is skipped locally without leaking it to the search service', async (t) => {
   const options = { reply: { title, url } }
   const calls = mockCli(t, options)
   assert.equal((await findPaper({ title, skipSite: 'NeurIPS' })).url, 'https://arxiv.org/pdf/2209.15430')
   const domains = (call) => call.args.find((a) => a.startsWith('tools.web_search.allowed_domains='))
-  assert.doesNotMatch(domains(calls[1]), /neurips|nips\.cc/)
+  assert.equal(domains(calls[1]), undefined)
   assert.doesNotMatch(calls[1].input, /NeurIPS/)
   await assert.rejects(findPaper({ title, skipSite: 'arXiv' }), /already failed/)
-  assert.doesNotMatch(domains(calls[3]), /arxiv/)
+  assert.equal(domains(calls[3]), undefined)
   assert.doesNotMatch(calls[3].input, /Prefer arXiv/)
   await findPaper({ title, skipSite: 'example.com' })
   assert.doesNotMatch(JSON.stringify(calls[5]), /example\.com/)
@@ -324,10 +327,9 @@ test('citation status uses only search events, even across fragmented CLI output
   assert.ok(calls[1].args.includes('--json'))
   assert.deepEqual(updates, [
     'Starting a search with Terra…',
-    'Terra is looking for an open copy…',
-    'Terra is searching academic sites…',
-    'Terra is reviewing the search results…',
-    'Checking the link Terra found…',
+    'Terra is searching for the cited version…',
+    'Terra is searching for the cited version…',
+    'Terra is checking the results…',
   ])
 })
 

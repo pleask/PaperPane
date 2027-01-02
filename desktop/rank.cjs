@@ -57,10 +57,8 @@ async function checkChatGPT(dir, stop) {
   if (!/^logged in using chatgpt\s*$/im.test(login))
     throw Error('PaperPane requires ChatGPT sign-in for Codex. API key billing is disabled.')
 }
-// Researchers may have their own professional sites. Only the dedicated
-// public name search can use this marker. Other tools keep their exact
-// domain filters, or no web access, including the private reader.
-const profileSearch = Symbol('public researcher profile')
+// A private call has no search option. An empty array grants a public
+// search without naming (or preferring) particular websites.
 function codexFlags(searchDomains) {
   const disabled = [
     'shell_tool',
@@ -86,7 +84,7 @@ function codexFlags(searchDomains) {
       ? [
           'web_search="live"',
           'tools.web_search.context_size="low"',
-          ...(searchDomains === profileSearch
+          ...(!Array.isArray(searchDomains) || !searchDomains.length
             ? []
             : ['tools.web_search.allowed_domains=' + JSON.stringify(searchDomains)]),
         ]
@@ -330,7 +328,6 @@ module.exports = {
   executable,
   codexEnv,
   codexFlags,
-  profileSearch,
   checkChatGPT,
   jpegCrop,
 }

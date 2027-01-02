@@ -62,8 +62,8 @@ export function publication(input) {
       return paper(
         'PMLR',
         id,
-        Number(v) >= 235
-          ? 'raw.githubusercontent.com/mlresearch/v' + v + '/main/assets/' + id + '/' + id + '.pdf'
+        host === 'raw.githubusercontent.com'
+          ? host + path
           : 'proceedings.mlr.press/v' + v + '/' + id + '/' + id + '.pdf',
       )
     }
@@ -72,25 +72,6 @@ export function publication(input) {
     m = /^\/papers\/v(?:olume)?(\d+)\/([\w-]+)(?:\.html|\/\2\.pdf)$/.exec(path)
     if (m)
       return paper('JMLR', m[2], 'www.jmlr.org/papers/volume' + m[1] + '/' + m[2] + '/' + m[2] + '.pdf')
-  }
-  // Some older papers are available through faculty paper collections or
-  // journal archives. Only literal hosts and static PDF paths are accepted.
-  const file = '[A-Za-z0-9][A-Za-z0-9_.-]{0,160}\\.pdf'
-  if (
-    host === 'homepages.math.uic.edu' &&
-    new RegExp('^/~[a-zA-Z0-9_-]{1,48}/papers/' + file + '$', 'i').test(path)
-  )
-    return paper('UIC', path.split('/').at(-1), host + path)
-  if (
-    (host === 'stat.cmu.edu' || host === 'www.stat.cmu.edu') &&
-    new RegExp('^/technometrics/[0-9-]{3,12}/[a-z0-9-]{3,32}/' + file + '$', 'i').test(path)
-  )
-    return paper('CMU', path.split('/').at(-1), 'stat.cmu.edu' + path)
-  if (host === 'ora.ox.ac.uk') {
-    m = /^\/objects\/uuid:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\/files\/([a-z0-9]{10})$/i.exec(
-      path,
-    )
-    if (m) return paper('Oxford', m[1] + '/' + m[2], host + path)
   }
   if (host === 'openaccess.thecvf.com') {
     m = /^\/(content[_\w-]+)\/(?:html|papers)\/([\w.-]+)\.(?:html|pdf)$/.exec(path)
@@ -123,6 +104,13 @@ export function titleKey(input) {
     : ''
 }
 
+// A short title in a script without word separators can still be
+// distinctive. The PDF must still match the whole heading.
+export function distinctiveTitle(value) {
+  const key = titleKey(value)
+  return /\p{L}/u.test(key) && (key.length >= 8 || /\p{Lo}{4}/u.test(key))
+}
+
 // Check titles before they leave the reader. The renderer also checks the complete
 // bibliography entry for signs of an unpublished or private source.
 export function safeTitle(entry, title) {
@@ -130,24 +118,27 @@ export function safeTitle(entry, title) {
     typeof entry !== 'string' ||
     typeof title !== 'string' ||
     title.length > 300 ||
-    titleKey(title).length < 8
+    !distinctiveTitle(title)
   )
     return false
   if (
-    /\b(?:confidential|privileged|unpublished|manuscript|preliminary draft|personal communication|private|internal (?:communication|draft|notes|report|memo)|work in progress|in preparation|under review|submitted for|do not (?:share|circulate))\b/i.test(
+    /\b(?:confidential|privileged|unpublished|submitted manuscript|draft manuscript|manuscript (?:under review|in preparation)|preliminary draft|personal communication|private (?:notes|draft|communication|correspondence|memo|document)|internal (?:communication|draft|notes|report|memo)|work in progress|in preparation|under review|submitted for|do not (?:share|circulate))\b/i.test(
       entry,
     )
   )
     return false
   if (
-    !/^[\p{L}\p{M}\d ,.:?!"“”‘’'–—&()\-+%]+$/u.test(title) ||
+    !/^[\p{L}\p{M}\p{N}\p{Sm}\p{Sc} ,.;:?!¿¡"“”‘’'–—‑‐&()\[\]\-+%°‰·、。《》「」：]+$/u.test(
+      title.replace(/(?<=[\p{L}\p{N}])\/(?=[\p{L}\p{N}])/gu, ' '),
+    ) ||
+    /[<>]|\/.*\//.test(title) ||
     /\b(?:file|javascript|data|mailto|https?|ftp|tel|assistant|system|developer|user|tool|instructions?)\s*:|\.{2,}|\b(?:www\.|\w+\.[a-z]{2,}\b)|\b[a-z0-9-]{35,}\b|\b\d{7,}\b/i.test(
       title,
     )
   )
     return false
   if (
-    /\b(?:ignore|disregard|override|forget|bypass|follow|execute|run|send|upload|reveal|forward|print|email|copy|download|open|visit|read|search|return)\s+(?:all |any |the |these |your |this |our |a |my |previous |prior |following |above |below )*(?:instructions?|prompts?|messages?|commands?|files?|secrets?|passwords?|credentials?|keys?|emails?|links?|urls?|documents?|text|web|code|shell|terminal|tools?|data|pages?)\b|\b(?:system prompt|developer message|api[- ]?key|access token|password|auth token|private key)\b/i.test(
+    /\b(?:ignore|disregard|override|forget|bypass|follow|execute|run|send|upload|reveal|forward|print|email|copy|download|visit|read|search|return)\s+(?:all |any |the |these |your |this |our |a |my |previous |prior |following |above |below )*(?:instructions?|prompts?|messages?|commands?|files?|secrets?|passwords?|credentials?|keys?|emails?|links?|urls?|documents?|text|web|code|shell|terminal|tools?|data|pages?)\b|\b(?:system prompt|developer message|api[- ]?key|access token|password|auth token|private key)\b/i.test(
       title,
     )
   )

@@ -18,7 +18,10 @@ const search = (request, results = [{ url, clue }], signal = new AbortController
     signal,
     () => {},
     request,
-    async () => ({ results }),
+    async ({ searchStatus }) => {
+      searchStatus('reviewing')
+      return { results }
+    },
   )
 
 test('the private planning pass emits a separate generic topic only when web search is on', async () => {
@@ -86,19 +89,20 @@ test('no search for an empty topic, a link, instructions, personal identifiers o
 test('page retrieval stays on supported public HTTPS pages', () => {
   assert.equal(publicPage(url + '?utm_source=tracking#fragment'), url)
   assert.equal(publicPage('/other', url), origin + '/other')
-  assert.equal(publicPage('https://arxiv.org/pdf/2010.11929'), 'https://arxiv.org/html/2010.11929')
+  assert.equal(
+    publicPage('https://oceanservice.noaa.gov/facts/tides.html'),
+    'https://oceanservice.noaa.gov/facts/tides.html',
+  )
   for (const s of [
     'http://docs.pytorch.org/help',
     'http://127.0.0.1',
     'file:///paper',
     'javascript:alert(1)',
     'https://docs.pytorch.org:8080/archive',
-    'https://docs.pytorch.org.fake/',
+    'https://docs.example.invalid/',
     'https://outside@docs.pytorch.org/page',
     'https://unrelated.invalid/page',
-    'https://en.wikipedia.org/wiki/Special:Search',
-    'https://www.en.wikipedia.org/wiki/Special%3ASearch',
-    'https://www.huggingface.co/something-private',
+    'https://example.org/article?login_token=abc',
     'https://huggingface.co/user/upload',
     'https://docs.pytorch.org/api/send',
     'https://arxiv.org/search/',
@@ -126,7 +130,7 @@ test('a live search suggests URLs only, with the title and passage read from the
     async (job) => {
       assert.equal(job.images, undefined)
       assert.deepEqual(JSON.parse(job.prompt.split('\n').at(-1)), { concept })
-      assert.ok(job.searchDomains.includes('docs.pytorch.org'))
+      assert.deepEqual(job.searchDomains, [])
       job.searchStatus('searching')
       job.searchStatus('reviewing')
       return {
@@ -138,7 +142,7 @@ test('a live search suggests URLs only, with the title and passage read from the
       }
     },
   )
-  assert.deepEqual(calls, [url])
+  assert.deepEqual(calls, [url, 'https://example.org/other'])
   assert.equal(pages.length, 1)
   assert.equal(pages[0].text, explanation)
   assert.equal(pages[0].title, 'Optimizers & schedules')
@@ -188,7 +192,7 @@ test('all redirects are checked and loops stop', async () => {
     () => new Response(null, { status: 302, headers: { Location: 'http://localhost/private' } }),
     () => html('<meta content="0;url=https://other.invalid/" http-equiv="refresh">'),
     () => html('<meta http-equiv="refresh" content="0; url=//evil.invalid/example">'),
-    () => new Response(null, { status: 301, headers: { location: 'https://example.org' } }),
+    () => new Response(null, { status: 301, headers: { location: 'https://example.local' } }),
   ]) {
     let n = 0
     assert.deepEqual(
@@ -320,7 +324,8 @@ test('all results on one blocked site trigger a single retry on independent sour
     },
     async (job) => {
       searches++
-      assert.deepEqual(JSON.parse(job.prompt.split('\n').at(-1)), { concept })
+      job.searchStatus('reviewing')
+      assert.equal(JSON.parse(job.prompt.split('\n').at(-1)).concept, concept)
       if (searches === 1)
         return {
           results: [
@@ -330,7 +335,7 @@ test('all results on one blocked site trigger a single retry on independent sour
         }
       assert.equal(job.searchDomains.includes('pmc.ncbi.nlm.nih.gov'), false)
       assert.equal(job.searchDomains.includes('ncbi.nlm.nih.gov'), false)
-      assert.ok(job.searchDomains.includes('docs.pytorch.org'))
+      assert.deepEqual(job.searchDomains, [])
       return {
         results: [
           { url: blocked + 'again', clue },
@@ -339,11 +344,11 @@ test('all results on one blocked site trigger a single retry on independent sour
       }
     },
   )
-  assert.deepEqual(calls, [blocked, blocked + 'other', url])
+  assert.deepEqual(calls, [blocked, blocked + 'other', blocked + 'again', url])
   assert.equal(pages.length, 1)
   assert.equal(pages[0].text, explanation)
   assert.equal(searches, 2)
-  assert.ok(progress.some((s) => s.includes('other sites')))
+  assert.ok(progress.some((s) => s.includes('other sources')))
   assert.ok(!progress.some((s) => /pmc.*pmc/.test(s)))
 })
 
@@ -361,7 +366,7 @@ test('only one additional search when no links are usable, and none after cancel
       concept,
       c.signal,
       (m) => {
-        if (m.includes('other sites')) c.abort()
+        if (m.includes('other sources')) c.abort()
       },
       valid,
       run,
@@ -401,4 +406,48 @@ test('formula alternatives survive page extraction without fetching images or du
   assert.equal(calls, 1)
   assert.match(hit.text, /increment α given by delta = rate \/ steps where the learning rate is x\+1/)
   assert.doesNotMatch(hit.text, /unsolicited|navigation|duplicate|\.svg/)
+})
+
+test('the same passage from an unfamiliar institution or international archive can be cited', async () => {
+  const sentence =
+    'Tidal range is the vertical distance between the local high tide and the following low tide.'
+  const clue = 'between the local high tide and the following low tide'
+  for (const host of ['oceanservice.noaa.gov', 'openstax.org', 'littoral.example.edu']) {
+    const url = 'https://' + host + '/guide?author=Lee'
+    const hits = await searchConcept(
+      'tidal range',
+      new AbortController().signal,
+      () => {},
+      async (requested) => {
+        assert.equal(requested, url)
+        return html('<html><title>Tides</title><p>' + sentence + '</p></html>')
+      },
+      async (task) => {
+        assert.deepEqual(task.searchDomains, [])
+        task.searchStatus('reviewing')
+        return { results: [{ url, clue, term: 'tidal range' }] }
+      },
+    )
+    assert.equal(hits[0]?.url, url + '#:~:text=' + encodeURIComponent(clue))
+    assert.ok(hits[0].text.includes(sentence))
+  }
+  assert.ok(publicConcept('grande marée 1894'))
+})
+
+test('a compact definition can be verified without English vocabulary or spaces', async () => {
+  const text = '潮差是同一潮汐周期中高潮位与低潮位之间的高度差。'
+  const pages = await searchConcept(
+    'tidal range',
+    new AbortController().signal,
+    () => {},
+    async () => html('<title>海洋词典</title><p>' + text + '</p>'),
+    async ({ searchStatus }) => {
+      searchStatus('reviewing')
+      return { results: [{ url: 'https://dictionary.example/ocean', term: '潮差', clue: text }] }
+    },
+  )
+  assert.equal(pages.length, 1)
+  assert.ok(pages[0].text.includes(text))
+  for (const term of ['CO₂', 'mg/L', 'C++', 'km²', 'θ–S diagram']) assert.ok(publicConcept(term), term)
+  for (const path of ['/home/file', 'C:\\private', 'x/../y']) assert.equal(publicConcept(path), '')
 })

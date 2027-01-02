@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { PDFDocument, PDFName } from 'pdf-lib'
-import { launch } from './browser.mjs'
+import { contrastRatio, launch } from './browser.mjs'
 
 // No network or ChatGPT account required. Include a document-specific term,
 // a public method, a verified local definition and a cancelled slow request.
@@ -154,24 +154,57 @@ try {
   await complete()
   assert.deepEqual((await logs()).search, [])
   await close()
+  const draft = popup.getByRole('textbox', { name: 'Public search' })
+  const approve = async (value) => {
+    await draft.waitFor()
+    assert.equal(await draft.inputValue(), value)
+    await popup.getByRole('button', { name: 'Search publicly' }).click()
+  }
   await select('momentum')
+  await popup.getByRole('button', { name: 'Keep private' }).click()
+  await complete()
+  assert.deepEqual((await logs()).search, [])
+  await close()
+  await select('momentum')
+  await approve('momentum')
   await popup.getByText('Reading a public source…').waitFor()
   assert.doesNotMatch(await popup.innerText(), /Stale/)
   await close()
   await page.waitForFunction(() => window.traces.cancel.length === 1 && window.traces.listeners === 0)
   await select('missing data')
+  await approve('missing data')
   await complete()
   assert.match(await popup.innerText(), /couldn’t verify.*web/)
   assert.equal(await popup.locator('.web-link').count(), 0)
   await close()
   await select('global norm')
+  await approve('global norm')
   await complete()
   assert.match(await popup.innerText(), /web search failed/)
   await close()
   await select(concept)
+  await draft.waitFor()
+  assert.equal(await draft.inputValue(), concept)
+  const submit = popup.getByRole('button', { name: 'Search publicly' })
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme })
+    await page.mouse.move(0, 0)
+    for (const hover of [false, true]) {
+      if (hover) await submit.hover()
+      const [text, fill] = await submit.evaluate((button) => {
+        const style = getComputedStyle(button)
+        return [style.color, style.backgroundColor].map((rgb) => rgb.match(/\d+/g).map(Number))
+      })
+      assert.ok(contrastRatio(text, fill) >= 4.5, 'Public search button in ' + colorScheme)
+      if (!hover) await snap(colorScheme === 'light' ? 'public-review' : 'public-review-dark')
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' })
+  await draft.fill('approved term')
+  await approve('approved term')
   await complete()
   await popup.getByText(text + ' The paper does not specify its duration.', { exact: true }).waitFor()
-  assert.deepEqual((await logs()).search, ['momentum', 'missing data', 'global norm', concept])
+  assert.deepEqual((await logs()).search, ['momentum', 'missing data', 'global norm', 'approved term'])
   assert.equal((await logs()).listeners, 0)
   assert.match(await popup.locator('.web-link').innerText(), /d2l\.ai/)
   assert.match(await popup.locator('.selection-source:not(.web-link)').innerText(), /p\. 1/)

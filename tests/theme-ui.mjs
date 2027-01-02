@@ -1,4 +1,4 @@
-import { launch } from './browser.mjs'
+import { contrastRatio, launch } from './browser.mjs'
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 
@@ -11,19 +11,8 @@ await page.emulateMedia({ colorScheme: night ? 'dark' : 'light' })
 const main = page.locator('.mainview')
 const prefix = 'theme-' + suffix + '-'
 const checks = []
-const lum = (rgb) =>
-  rgb
-    .slice(0, 3)
-    .map((c) => c / 255)
-    .reduce(
-      (sum, v, i) =>
-        sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
-      0,
-    )
 function check(view, kind, el, foreground, background, limit) {
-  const l1 = lum(foreground),
-    l2 = lum(background)
-  const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+  const ratio = contrastRatio(foreground, background)
   const hex = (rgb) =>
     '#' +
     rgb

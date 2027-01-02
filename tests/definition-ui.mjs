@@ -169,6 +169,7 @@ try {
             }
             if (selected === '0.9') return { ...gap, limitation: 'What do the decay rates control?' }
             return {
+              needsSource: true,
               summary: '',
               findings: [
                 {
@@ -184,6 +185,7 @@ try {
           events.push(['answer', selected, !!original])
           if (!original && selected === 'CLIP')
             return {
+              needsSource: true,
               summary: '',
               findings: [
                 {
@@ -253,6 +255,10 @@ try {
   )
   await snap('definition-cited')
   await highlight('PICT')
+  const draft = popup.getByRole('textbox', { name: 'Public search' })
+  await draft.waitFor()
+  assert.equal(await draft.inputValue(), other)
+  await popup.getByRole('button', { name: 'Search publicly' }).click()
   await done()
   assert.match(await popup.innerText(), /PICT pairs images/)
   assert.deepEqual((await calls()).slice(-4), [

@@ -1,7 +1,7 @@
 import { loc, normal, shorten, terms, type Place } from './core.ts'
 import { firstPageHeading } from './identity.ts'
 import { cardEvidence } from './cardEvidence.ts'
-import { evidenceFor, type Evidence } from './evidence.ts'
+import { evidenceFor, sampleEvidence, type Evidence } from './evidence.ts'
 import { isQuestion, type Card } from './stack.ts'
 import type { Paper } from './paper.ts'
 import type {
@@ -196,7 +196,7 @@ export function readCards(
       .filter((p) => p !== main)
       .map((p) => {
         const hits = evidenceFor(p, query, limit)
-        const fallback = hits.length ? hits : evidenceFor(p, 'What is this paper about?', 2)
+        const fallback = hits.length ? hits : sampleEvidence(p, 2)
         return fallback.map((hit) => ({ ...hit, bookId: p.id }))
       })
   }

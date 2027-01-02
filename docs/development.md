@@ -34,6 +34,16 @@ On a Linux machine without a desktop session, use a virtual display such as `xvf
 
 The UI tests intercept network requests and use test data. The selection tests cover local explanations, linked papers, verified web excerpts, cancellation, privacy preferences and follow-ups on pinned sources. The theme suite checks contrast in light and dark appearances. The reader tests also compare figure colours before and after a live theme change. The native suite runs in hidden Electron windows with temporary reading state. It tests a mix of PDF and HTML tabs, independent sidebars, document updates and annotated snapshots. The snapshot test also checks that a saved page cannot contact a local server.
 
+### Research and public sources
+
+Let the reader choose search terms, public sources and the next step when evidence is weak. Keep permissions, fetching, identifier and passage checks, file identity and user choices in the application. New publishers should need no code change. A stable identifier conversion in `desktop/publications.mjs` is an optional shortcut, never an eligibility rule.
+
+- The reader receives only the permitted task context. Public searches use separate requests. An explanation’s selected name, concept or proposed background paper needs a review before public lookup. A clicked citation and an automatic lookup have different permissions.
+- Apply `desktop/public-policy.cjs` at every hop, including DNS selection. Keep the same policy in PaperLedge. Codex reports search activity. Fetch and verify each suggested source independently. Only accept a search PDF after heading and edition checks. The main process binds acceptance to the downloaded file and its digest.
+- Check alternate terms, an unlisted archive, ambiguous editions, private lookups and misleading metadata with `node --test tests/{citations,resolve-citation,web-source,research,terra,author-source}.test.mjs`. The renderer tests use synthetic documents and simulated model responses.
+
+### Other local features
+
 For suggested references, `src/Viewer.tsx` measures the visible part of each PDF page. `src/suggestions.ts` ranks links in these bounds, including the unambiguous numbered references recovered in `src/anchors.ts`. After scrolling pauses, `src/Suggestions.tsx` appends up to three previews to the same scrollable list as the reader’s own cards. Only **Pin** transfers a preview into the saved stack used by Ask. Run `node tests/suggestions-ui.mjs` after building to exercise the guide, a PDF without links, switching tabs and the offline controls.
 
 `desktop/snapshot.cjs` parses a saved webpage offline in an isolated Electron session. The renderer receives an allowlisted tree of text, markup and embedded images. `src/webDocument.ts` indexes logical paragraphs and `src/webGeometry.ts` locates selections and highlights after reflow. `src/documentTabs.tsx` manages tab order and keeps only the active workspace attached to the window.

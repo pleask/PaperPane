@@ -236,9 +236,10 @@ export class PassageIndex {
   }
   // A short, diverse shortlist for an optional second pass. The model never supplies text or coordinates.
   rank(query: string, limit = 10, omitPage = -1) {
-    const words = [
-      ...new Set(terms(query.replace(/\([^()]{0,85}\b(?:19|20)\d{2}[a-z]?\)/g, ' '))),
-    ].slice(0, 96)
+    const words = [...new Set(terms(query.replace(/\([^()]{0,85}\b[1-9]\d{3}[a-z]?\)/g, ' ')))].slice(
+      0,
+      96,
+    )
     const n = this.chunks.length
     const scored: { item: Chunk; score: number }[] = []
     for (const item of this.chunks) {
@@ -295,7 +296,7 @@ export function citationLabel(key: string, context: string) {
     ?.toLowerCase()
   if (!hint) return
   for (const match of context.matchAll(
-    /(?:^|[\s([;])([\p{Lu}][\p{L}’'-]+(?:\s+(?:et al\.?|(?:and|&)\s+\p{Lu}[\p{L}’'-]+))?)[\s,(]+((?:19|20)\d{2}[a-z]?)/gu,
+    /(?:^|[\s([;])([\p{Lu}][\p{L}’'-]+(?:\s+(?:et al\.?|(?:and|&)\s+\p{Lu}[\p{L}’'-]+))?)[\s,(]+([1-9]\d{3}[a-z]?)/gu,
   )) {
     if (match[1].toLowerCase().startsWith(hint)) return match[1].trim() + ' (' + match[2] + ')'
   }

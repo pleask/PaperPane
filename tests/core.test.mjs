@@ -54,6 +54,7 @@ test('uses the actual year of the citation, never the year in its destination ke
     'Smith et al. (2026)',
   )
   assert.equal(citationLabel('cite.smith2024example', 'A different reference.'), undefined)
+  assert.equal(citationLabel('cite.curie1894', 'Curie (1894) described…'), 'Curie (1894)')
 })
 test('the AI may select only supplied passage numbers, including none', () => {
   assert.deepEqual(checkResult({ matches: [1, 1, 0] }, 2), [1, 0])

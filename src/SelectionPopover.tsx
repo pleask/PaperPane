@@ -18,6 +18,7 @@ import {
 import type { Selected } from './Viewer.tsx'
 import type { Paper } from './paper.ts'
 import type { Pick } from './side.tsx'
+import type { PublicReview } from './useExplanation.ts'
 import type { Research } from './researchTypes.ts'
 import { clamp, sourceExcerpt } from './core.ts'
 import { mod, native } from './platform.ts'
@@ -29,6 +30,7 @@ import './selection.css'
 type Props = {
   selection: Selected
   study?: Research
+  review?: PublicReview
   books: Map<string, Paper>
   auto: boolean
   add: () => void
@@ -184,6 +186,7 @@ function Explanation({
 export function SelectionPopover({
   selection,
   study,
+  review,
   books,
   auto,
   add,
@@ -313,7 +316,38 @@ export function SelectionPopover({
         )}
       </div>
       {panel &&
-        (state === 'complete' && study ? (
+        (pending && review ? (
+          <form
+            key={review.kind + review.suggestion}
+            className="selection-explanation public-review"
+            onSubmit={(event) => {
+              event.preventDefault()
+              review.finish(String(new FormData(event.currentTarget).get('query') || ''))
+            }}
+          >
+            <label>
+              Review the {review.kind} to search publicly
+              <input
+                name="query"
+                aria-label="Public search"
+                required
+                maxLength={review.kind === 'name' ? 90 : review.kind === 'term' ? 100 : 220}
+                defaultValue={review.suggestion}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            <p>The search can use this text and related public terms. Leave out private details.</p>
+            <div>
+              <button type="button" onClick={() => review.finish('')}>
+                Keep private
+              </button>
+              <button type="submit" className="primary">
+                Search publicly
+              </button>
+            </div>
+          </form>
+        ) : state === 'complete' && study ? (
           <Explanation {...{ study, books, pick, pin, external }} />
         ) : pending && study?.preview ? (
           <div className="selection-explanation" aria-busy="true">

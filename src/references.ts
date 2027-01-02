@@ -1,4 +1,4 @@
-import { doiId, publication, titleKey, safeTitle } from '../desktop/publications.mjs'
+import { doiId, publication, titleKey, safeTitle, distinctiveTitle } from '../desktop/publications.mjs'
 import { arxivId, claim, shorten, type Place, type Sheet, type Rect, type Jump } from './core.ts'
 
 // Only an indexed reference or a validated public paper lead for a missing
@@ -100,6 +100,24 @@ export function identifyCitations(places: Place[], sheets: Sheet[]) {
       seen.add(line)
     }
   }
+  // If a printed hyphen falls at a line break, the document itself
+  // may settle the spelling. Build this only for ambiguous breaks.
+  let words: Set<string> | undefined
+  function joinWord(_: string, left: string, hyphen: string, right: string) {
+    if (!words) {
+      words = new Set<string>()
+      for (const page of sheets) {
+        if (!page) continue
+        for (const row of page.rows)
+          for (const word of row.text.match(/[\p{L}\p{M}]+(?:[-‐‑][\p{L}\p{M}]+)*/gu) ?? [])
+            words.add(word.toLowerCase().replace(/[‐‑]/g, '-'))
+      }
+    }
+    const joined = left + right
+    return words.has(joined.toLowerCase()) && !words.has((left + '-' + right).toLowerCase())
+      ? joined
+      : left + hyphen + right
+  }
   const right = (p: Place) => (p.x ?? 0) > 0.36
   const columns = refs.some(right) && refs.some((r) => !right(r))
   const col = (p: Place) => (columns && right(p) ? 1 : 0)
@@ -144,9 +162,7 @@ export function identifyCitations(places: Place[], sheets: Sheet[]) {
         if (
           continuation &&
           lastY === undefined &&
-          !/^(?:proceedings\b|journal\b|doi\b|arxiv\b|url\b|https?:|pp\.|pmlr\b|volume\b|in\b)/i.test(
-            r.text,
-          )
+          !/^(?:proceedings\b|journal\b|doi\b|arxiv\b|url\b|https?:|pp\.|volume\b|in\b)/i.test(r.text)
         )
           break
         if (
@@ -186,12 +202,10 @@ export function identifyCitations(places: Place[], sheets: Sheet[]) {
         '$1',
       )
       .replace(/(\b10\.\d{4,9}\/\d{3,})\n(?=\d+-\d+\b)/g, '$1')
-      .replace(/\b(cross|self|zero|few|open|fine)-\n(?=\p{Ll})/giu, '$1-')
-      .replace(
-        /-\n(?=(?:level|model|specific|based|aware|scale|shot|time|to|free|down|controlled)\b)/gi,
-        '-',
-      )
-      .replace(/(\p{Ll})[-‐]\n(?=\p{Ll})/gu, '$1')
+      // Preserve uncertain compounds, including those outside English.
+      .replace(/\u00ad\n?/gu, '')
+      .replace(/([\p{L}\p{M}]+)([-‐])\n([\p{Ll}\p{Lo}\p{M}]+)/gu, joinWord)
+      .replace(/([-‐‑])\n(?=\p{L})/gu, '$1')
       .replace(/\n/g, ' ')
     const ambiguous = assignSources(t, urls, text)
     automatic.delete(t)
@@ -208,7 +222,7 @@ export function identifyCitations(places: Place[], sheets: Sheet[]) {
     if (t.label === 'Reference') t.label = citationName(authors, date) || t.label
     // A sentence can cite several papers by the same author. Use the date
     // on this entry when the nearby text belongs to a different one.
-    else if (date) t.label = t.label.replace(/\((?:19|20)\d\d[a-z]?\)$/, '(' + date + ')')
+    else if (date) t.label = t.label.replace(/\([1-9]\d{3}[a-z]?\)$/, '(' + date + ')')
     if (canSearch(t, text, title)) {
       const parts = authors.split(/,\s*|\s+(?:and|&)\s+/)
       const coauthor =
@@ -276,7 +290,8 @@ function citationYear(entry: string) {
   // arXiv:1910.04867, 2019b cites the paper in 2019, not in 1910.
   return entry
     .replace(/https?:\/\/\S+|\b10\.\d{4,9}\/\S+|\b\d{4}\.\d{4,5}(?:v\d+)?\b/gi, ' ')
-    .match(/\b(?:19|20)\d\d[a-z]?\b/i)?.[0]
+    .replace(/\b\d+\s*[-–]\s*\d+\b/g, ' ')
+    .match(/\b[1-9]\d{3}[a-z]?\b/i)?.[0]
 }
 const initial = /^\p{Lu}\.?$/u
 function firstAuthor(authors: string) {
@@ -309,7 +324,7 @@ function longAuthorList(text: string) {
 }
 function compactAuthors(text: string) {
   if (text.length < 900) return text
-  const boundary = /\.\s+(?=(?:19|20)\d{2}[a-z]?\.\s+)/u.exec(text)
+  const boundary = /\.\s+(?=[1-9]\d{3}[a-z]?\.\s+)/u.exec(text)
   if (!boundary || !longAuthorList(text.slice(0, boundary.index))) return text
   const first = text.split(',', 1)[0]
   return authorList(first) ? first + ' et al. ' + text.slice(boundary.index + boundary[0].length) : text
@@ -330,17 +345,17 @@ function parseEntry(entry: string) {
   const venue = publicationInfo.exec(text)
   const beforeSource = (venue ? text.slice(0, venue.index + Number(/^[?!]/.test(venue[0]))) : text)
     .replace(
-      /,\s+(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?(?:19|20)\d\d[a-z]?[.]?$/i,
+      /,\s+(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+)?[1-9]\d{3}[a-z]?[.]?$/i,
       '',
     )
     .replace(/\.$/, '')
   // APA puts the date before the title. IEEE frequently quotes the title.
   const quoted = /^(.{2,1000}?)[.,]\s+["“]([^"”]+?)[.,]?["”](?:[,.\s]|$)/u.exec(text)
-  const dated = /^(.{2,1000}?)\s+\(?(?:19|20)\d{2}[a-z]?\)?[.:]?\s+(.+)$/u.exec(beforeSource)
+  const dated = /^(.{2,1000}?)\s+\(?[1-9]\d{3}[a-z]?\)?[.:]?\s+(.+)$/u.exec(beforeSource)
   let authors = '',
     title = ''
   if (quoted) {
-    authors = quoted[1].replace(/\s+\(?(?:19|20)\d{2}[a-z]?\)?$/, '')
+    authors = quoted[1].replace(/\s+\(?[1-9]\d{3}[a-z]?\)?$/, '')
     title = quoted[2]
   } else if (dated && authorList(dated[1])) {
     authors = dated[1]
@@ -350,7 +365,11 @@ function parseEntry(entry: string) {
       const lead = beforeSource.slice(0, m.index)
       if (!authorList(lead)) continue
       const segment = beforeSource.slice(m.index + m[0].length).split(/\.\s+/, 1)[0]
-      if (segment.length < 8 || !segment.includes(' ') || /\s(?:\p{Lu}|et al|Jr)$/u.test(segment))
+      if (
+        !distinctiveTitle(segment) ||
+        (!segment.includes(' ') && !/\p{Lo}/u.test(segment)) ||
+        /\s(?:\p{Lu}|et al|Jr)$/u.test(segment)
+      )
         continue
       if (
         authorList(segment) &&
@@ -374,15 +393,15 @@ function parseEntry(entry: string) {
     }
   }
   title = title
-    .replace(/\s+\((?:19|20)\d{2}[a-z]?\)$/, '')
+    .replace(/\s+\([1-9]\d{3}[a-z]?\)$/, '')
     .trim()
     .replace(/^["“]|[.,]?[”"]$/g, '')
     .replace(/\.$/, '')
   if (
     !authorList(authors) ||
-    title.length < 8 ||
+    !distinctiveTitle(title) ||
     title.length > 300 ||
-    !/\p{L}.*\s+.*\p{L}/u.test(title) ||
+    !/\p{L}.*\s+.*\p{L}|\p{Lo}{4}/u.test(title) ||
     /^(?:arxiv|doi|url|https?|isbn|accessed|retrieved|available|vol\.|pp\.|in proceedings)\b/i.test(
       title,
     )
@@ -418,50 +437,49 @@ export function citationPreview(t: Place) {
     .slice(0, at)
     .replace(referenceNumber, '')
     .replace(/[\s,"“]+$/, '')
-    .replace(/\s+\(?(?:19|20)\d\d[a-z]?\)?[.:]?$/i, '')
+    .replace(/\s+\(?[1-9]\d{3}[a-z]?\)?[.:]?$/i, '')
     .replace(/(?<!\b(?:\p{Lu}|et al|Jr|Sr))\.$/u, '')
   const venue = entry
     .slice(at + title.length)
     .split(identifiers, 1)[0]
     .replace(/^[\s.,;”"]+|[\s.,;]+$/g, '')
-    .replace(/(?:^|[, .]+)\(?(?:19|20)\d\d[a-z]?\)?$/i, '')
+    .replace(/(?:^|[, .]+)\(?[1-9]\d{3}[a-z]?\)?$/i, '')
   return { label, title, authors, venue, source }
 }
 
-// Conference abbreviations and preprint venues in author–year bibliographies
-// carry the same evidence as the full venue name. Require the abbreviation
-// in the publication details, never in the proposed title itself.
-const shortVenue =
-  /\b(?:arxiv|corr|neurips|nips|icml|iclr|aaai|ijcai|aistats|uai|colt|kdd|cvpr|eccv|iccv|icvgip|bmvc|wacv|iros|icra|siggraph|sigir|acl|naacl|eacl|emnlp|colm|coling|conll|tacl|jmlr|tmlr|pmlr|icassp|interspeech|chi|icse|sigmod|vldb|recsys)\b/i
+// Look for publication information after the title, regardless of
+// the language or abbreviation used for the venue. A bare date is weak
+// evidence, and a publication name in the title doesn't count.
 function canSearch(t: Place, entry: string, title: string) {
-  const metadata = entry.replace(title, '')
-  if (!citationYear(metadata) && !t.publication && !t.doi) return false
-  if (
-    !t.publication &&
-    !t.doi &&
-    !shortVenue.test(metadata) &&
-    !/\b(?:conference|proceedings|journal|transactions|review of|advances in|workshop|symposium|press|preprint|colloquium)\b|\b\d+(?:\(\d+\))?\s*:\s*\d+\s*[-–]\s*\d+|\b\d+\(\d+\)\s*:\s*\d+/i.test(
-      metadata,
-    )
-  )
-    return false
+  const at = entry.indexOf(title)
+  const rest = entry.slice(at + title.length)
+  if (!t.publication && !t.doi) {
+    if (at < 0 || !citationYear(entry.replace(title, ''))) return false
+    const details = rest.replace(/\b\d{3,4}[a-z]?\b/gi, '')
+    if (!/\p{L}[\p{M}\p{L}]/u.test(details) && !/\d+\s*[-–]\s*\d+/.test(rest)) return false
+  }
   return safeTitle(entry, title)
 }
+
+// The user saw exactly the value that may leave this device. A proposal
+// alone is never permission. Only this in-memory reference is changed.
+export function approveLookup(to: Place, value: string) {
+  const title = value.trim()
+  if (!safeTitle(to.detail || title, title)) return false
+  to.paperTitle = title
+  automatic.set(to, { title })
+  return true
+}
+
 // Background reading is distinct from a reference in the PDF. Accept only
 // a paper title, never a generated URL or the highlighted phrase as a query.
 // The resolver also checks the downloaded PDF's own printed title.
-export function backgroundPaper(
-  title: string,
-  term: string,
-  context: string[],
-  arxiv?: string,
-): Place | undefined {
+export function backgroundPaper(title: string, term: string, context: string[]): Place | undefined {
   const key = titleKey(title)
   if (
     !title ||
     title.length > 220 ||
-    key.length < 16 ||
-    key.split(' ').length < 3 ||
+    (key.length < 12 && !/\p{Lo}{4}/u.test(key)) ||
     key === titleKey(term) ||
     !safeTitle(title, title) ||
     context.some((text) => titleKey(text).includes(key))
@@ -471,10 +489,6 @@ export function backgroundPaper(
     kind: 'citation',
     key: 'background:' + key,
     label: 'Background · ' + shorten(title, 120),
-    publication:
-      arxiv && /^\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}$/.test(arxiv)
-        ? publication('https://arxiv.org/abs/' + arxiv)
-        : undefined,
     page: 0,
     y: 0,
     paperTitle: title,
@@ -490,9 +504,9 @@ export function localTitleMatch(t: Place, titles: Record<string, string>, parent
     const key = titleKey(title)
     return (
       id !== parent &&
-      key.length >= 32 &&
-      key.split(' ').length >= 6 &&
-      (suggested ? key === suggested : reference.includes(' ' + key + ' '))
+      (suggested
+        ? distinctiveTitle(key) && key === suggested
+        : key.length >= 32 && key.split(' ').length >= 6 && reference.includes(' ' + key + ' '))
     )
   })
   return matches.length === 1 ? matches[0][0] : undefined

@@ -1,21 +1,23 @@
 import type { Place } from './core.ts'
-import { currentModel, modelName } from './model.ts'
-import { publication } from '../desktop/publications.mjs'
+import { currentModel, modelName, modelReady } from './model.ts'
+import { titleKey } from '../desktop/publications.mjs'
 import type { Paper, Source } from './paper.ts'
 import { confirmsTitle } from './identity.ts'
 import { load, native, save, stored, type IndexLimit, type LookupUpdate } from './platform.ts'
 import { localTitleMatch, citationMatch } from './references.ts'
 
+export type VersionCheck = { title: string; url: string; reason: string; heading: string }
 export type CitationOptions = {
+  reviewVersion?: (copy: VersionCheck) => Promise<boolean>
   modelId?: string
   books: Map<string, Paper>
   obtain: (source: Source) => Promise<Paper>
   indexed: (book: Paper) => Promise<void>
   token?: string
-  arxivHint?: string
   signal?: AbortSignal
   active?: () => boolean
   file?: Promise<Source>
+  localOnly?: boolean
   onPublisher?: (doi: string) => void
   onStatus?: (value: LookupUpdate) => void
   onProgress?: (stage: 'direct' | 'title' | 'agent') => void
@@ -46,14 +48,15 @@ export async function resolveCitation(
     obtain,
     indexed,
     token = crypto.randomUUID(),
-    modelId = currentModel(),
-    arxivHint,
+    modelId: requestedModel,
     signal,
     active,
     file,
+    localOnly = false,
     onProgress,
     onStatus,
     onPublisher,
+    reviewVersion,
   }: CitationOptions,
 ): Promise<Paper> {
   function check() {
@@ -63,15 +66,16 @@ export async function resolveCitation(
   async function open(src: Source) {
     check()
     if (src.id === book.id) throw Error('That’s the paper containing this citation.')
-    return books.get(src.id) ?? obtain(src)
+    const cached = books.get(src.id)
+    return cached && (!src.contentId || cached.contentId === src.contentId) ? cached : obtain(src)
   }
   let entry = bibliographyEntry(book, to)
-  async function verify(target: Paper, title: string) {
+  async function verify(target: Paper, title: string, requireHeading = false) {
     check()
     onStatus?.({ message: 'Checking the title on the first page…' })
     await target.firstPageIndexed
     check()
-    if (!confirmsTitle(title, target.title, target.sheets[0].rows))
+    if (!confirmsTitle(title, requireHeading ? '' : target.title, target.sheets[0].rows))
       throw Error('The PDF title could not be verified.')
   }
   function remember(target: Paper) {
@@ -105,7 +109,9 @@ export async function resolveCitation(
         // A guessed title match might be a previously rejected PDF with
         // misleading metadata. Require its heading to pass the same check.
         if (cached) {
-          if (!saved) await verify(cached, entry.paperTitle || titles[id])
+          const accepted = stored('verified-copy:' + id, '')
+          if (accepted && cached.contentId !== accepted) throw Error('This PDF has changed.')
+          if (!saved) await verify(cached, entry.paperTitle || titles[id], true)
           return remember(cached)
         }
       } catch {
@@ -113,23 +119,114 @@ export async function resolveCitation(
         check()
       }
     }
+    if (localOnly) throw Error('The cited paper isn’t available locally. Web lookup is off.')
     if (!native) throw Error('Automatic downloads are available in the desktop app.')
 
+    await modelReady
+    check()
+    const modelId = requestedModel ?? currentModel()
+    const api = native
+    async function checkedCopy(source: Source, expected?: string): Promise<Paper> {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        check()
+        try {
+          const paper = await open(source)
+          const copy = source.publicCopy
+          const title = expected || (copy?.verify ? entry.paperTitle || copy.title : undefined)
+          if (copy?.verify && !title) throw Error('Missing publication title.')
+          if (title) await verify(paper, title, !!copy?.verify)
+          if (copy && (title || entry.doi || copy.doi)) {
+            if (!title) {
+              await paper.firstPageIndexed
+              check()
+            }
+            const hint = citationMatch(entry)
+            const rows = paper.sheets[0].rows
+            const heading = rows
+              .filter((r) => r.y <= 0.45)
+              .sort((a, b) => a.y - b.y)
+              .map((r) => r.text)
+              .join(' ')
+              .slice(0, 3500)
+            const printed = [
+              ...new Set(
+                (heading.match(/\b10\.\d{4,9}\/[-._;()/:a-z0-9]+/gi) || []).map((id) =>
+                  id.replace(/[.;]+$/, '').toLowerCase(),
+                ),
+              ),
+            ]
+            const doi = entry.doi?.toLowerCase()
+            const observed = copy.doi?.toLowerCase()
+            if (printed.length === 1 && (doi || observed) && !printed.includes((doi || observed)!))
+              throw Error('The DOI printed on this PDF does not match the record.')
+            if (doi && observed && doi !== observed)
+              throw Error('This catalogue record has a different DOI.')
+            const reasons = []
+            const byline = ' ' + titleKey(heading) + ' '
+            if (hint?.author && !byline.includes(' ' + titleKey(hint.author) + ' '))
+              reasons.push('I couldn’t confirm the author ' + hint.author + ' on the first page.')
+            if (hint?.year && copy.year && copy.year !== hint.year)
+              reasons.push(
+                'The catalogue or search gives ' +
+                  copy.year +
+                  ', and the citation gives ' +
+                  hint.year +
+                  '.',
+              )
+            if (copy.version === 'preprint' && !entry.arxiv)
+              reasons.push('The source identifies this as a preprint.')
+            if (copy.version === 'accepted') reasons.push('This is an accepted manuscript.')
+            if (doi && copy.claimedDoi && copy.claimedDoi.toLowerCase() !== doi)
+              reasons.push('The search returned a different identifier.')
+            if (reasons.length) {
+              const reason = reasons.join(' ')
+              if (
+                !reviewVersion ||
+                !(await reviewVersion({
+                  title: title || entry.paperTitle || entry.label,
+                  url: copy.url,
+                  reason,
+                  heading: heading.slice(0, 420),
+                }))
+              )
+                throw Error(reason)
+              check()
+            }
+          }
+          if (source.approval) {
+            if (!api.acceptPaper || !source.contentId) throw Error('Couldn’t verify this PDF preview.')
+            check()
+            await api.acceptPaper(source.approval, source.id, source.contentId)
+            check()
+            save('verified-copy:' + source.id, source.contentId)
+            if (title) save('titles', { ...stored('titles', {}), [paper.id]: title })
+          }
+          return remember(paper)
+        } catch (error) {
+          check()
+          if (!source.nextLead || !api.nextPaper) throw error
+          onStatus?.({ message: 'Checking another source…' })
+          searching = true
+          source = await api.nextPaper(source.nextLead, token, modelId)
+        }
+      }
+      throw Error('Could not verify an exact copy of this work.')
+    }
     let failure: unknown
     let limit: IndexLimit | undefined
     if (entry.publication || entry.doi) {
       try {
-        const source = onStatus
-          ? await native.publication(entry.publication?.url, entry.doi, token)
-          : await native.publication(entry.publication?.url, entry.doi)
-        const paper = await open(source)
-        // A proposed identifier is just a shortcut to a public PDF. If it
-        // points to a different work, discard it and search by title.
-        if (entry.key?.startsWith('background:')) await verify(paper, entry.paperTitle || '')
-        return remember(paper)
+        searching = true
+        const source = await native.publication(entry.publication?.url, entry.doi, token, modelId)
+        return await checkedCopy(
+          source,
+          entry.key?.startsWith('background:') ? entry.paperTitle : undefined,
+        )
       } catch (error) {
         check()
         failure = error
+      } finally {
+        searching = false
       }
     }
 
@@ -146,22 +243,6 @@ export async function resolveCitation(
         failure ?? Error('This reference has no supported link or reliable title for a public lookup.')
       )
     const { title, ...hint } = match
-    // A lookup plan can recognise a citation whose bibliography entry
-    // has a title but no link. Check the actual PDF before saving a match.
-    if (!entry.publication && arxivHint && /^\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}$/.test(arxivHint)) {
-      const proposed = publication('https://arxiv.org/abs/' + arxivHint)
-      if (proposed) {
-        check()
-        onStatus?.({ message: 'Checking a possible arXiv copy…' })
-        try {
-          const target = await open(await native.publication(proposed.url, undefined, token))
-          await verify(target, title)
-          return remember(target)
-        } catch {
-          check()
-        }
-      }
-    }
     // A DOI may describe the proceedings entry with no available PDF,
     // even when a preprint with its own identifier is available by title.
     if (!entry.publication && !entry.key?.startsWith('background:') && native.lookupTitle) {
@@ -169,15 +250,13 @@ export async function resolveCitation(
       check()
       searching = true
       try {
-        const source = await native.lookupTitle(title, token, hint)
+        const source = await native.lookupTitle(title, token, hint, modelId)
         check()
         if (!('id' in source)) {
           limit = source.limit
           if (!entry.doi && source.publisherDOI) onPublisher?.(source.publisherDOI)
         } else {
-          const target = await open(source)
-          await verify(target, title)
-          return remember(target)
+          return await checkedCopy(source, title)
         }
       } catch {
         check()
@@ -212,11 +291,9 @@ export async function resolveCitation(
       token,
       entry.key?.startsWith('background:') ? undefined : entry.publication?.site,
       modelId,
+      hint,
     )
-    searching = false
-    const target = await open(source)
-    await verify(target, title)
-    return remember(target)
+    return checkedCopy(source, title)
   }
 
   signal?.throwIfAborted()
@@ -226,8 +303,7 @@ export async function resolveCitation(
       if (event.token === token && !signal?.aborted && (!active || active())) onStatus(event)
     })
   if (!signal) return resolve().finally(() => unsubscribe?.())
-  // Stop waiting for a slow publisher immediately. The underlying fetch may
-  // finish later, but check() also guards registration and every cache write.
+  // Stop the transfer too. A result already in flight must not be registered.
   let cancel: () => void
   const stopped = new Promise<never>((_, reject) => {
     cancel = () => {

@@ -7,6 +7,11 @@ import { explain, native } from './platform.ts'
 import { investigate } from './research.ts'
 import { currentModel } from './model.ts'
 
+export type PublicReview = {
+  kind: 'name' | 'title' | 'term'
+  suggestion: string
+  finish: (value: string) => void
+}
 type Library = Pick<CitationOptions, 'books' | 'obtain' | 'indexed'>
 // A text highlight starts a transient reading task. Only pinning copies its
 // complete answer into the persistent sidebar. Closing never starts a retry.
@@ -18,6 +23,7 @@ export function useExplanation(
   library: Library,
 ) {
   const [state, set] = useState<{ at: Selected; study: Research }>()
+  const [pending, review] = useState<{ at: Selected; draft: PublicReview }>()
   const [manual, request] = useState<{ at: Selected }>()
   const engine = useRef(library)
   engine.current = library
@@ -81,6 +87,17 @@ export function useExplanation(
           ...engine.current,
           modelId,
           signal: controller.signal,
+          reviewPublic: (kind, suggestion) =>
+            new Promise((resolve) => {
+              const stop = () => finish('')
+              function finish(value: string) {
+                controller.signal.removeEventListener('abort', stop)
+                review((old) => (old?.draft.finish === finish ? undefined : old))
+                resolve(value)
+              }
+              controller.signal.addEventListener('abort', stop, { once: true })
+              review({ at: selection, draft: { kind, suggestion, finish } })
+            }),
           report,
         }).catch((error) => report({ ...base, status: 'failed', progress: explain(error) }))
       },
@@ -92,6 +109,7 @@ export function useExplanation(
     }
   }, [selection, auto, follow, web, manual])
   return {
+    review: selection && pending?.at === selection ? pending.draft : undefined,
     study: selection && state?.at === selection ? state.study : undefined,
     run: () => {
       if (selection) request({ at: selection })

@@ -1497,3 +1497,31 @@ textarea:focus {
   margin: 0;
   accent-color: var(--plum);
 }
+
+.lookup-review {
+  padding: 10px 0;
+}
+.lookup-review summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 550;
+}
+.lookup-review input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 8px 0;
+  padding: 7px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--paper);
+}
+.lookup-review button.primary {
+  font-size: 12px;
+  padding: 8px;
+}
+.titlebutton small {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+}

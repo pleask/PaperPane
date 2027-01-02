@@ -3,7 +3,7 @@ import { ArrowUp, ChevronDown, Cpu, X } from 'lucide-react'
 import type { Paper } from './paper.ts'
 import type { Selected } from './Viewer.tsx'
 import type { AskInput } from './researchTypes.ts'
-import { mod, native } from './platform.ts'
+import { mod, native, stored } from './platform.ts'
 import { chooseModel, useModel } from './model.ts'
 import models from '../desktop/models.json' with { type: 'json' }
 
@@ -67,10 +67,13 @@ export function AskComposer({
   const selected = context?.quote.slice(0, 2400)
   const caption = selected || context?.at.label
   const source = context?.book ?? book
+  const localOnly = !stored('lookUpWeb', true)
   const hint =
     'PaperPane uses your ChatGPT plan. OpenAI receives your question, earlier answers and relevant excerpts or images from the main PDF and sidebar. ' +
     (follow
-      ? 'PaperPane can open cited papers and look up their titles online.'
+      ? localOnly
+        ? 'Only locally available cited papers are used.'
+        : 'PaperPane can open cited papers and look up their titles online.'
       : 'Only the main paper and the material in your sidebar will be searched.')
   function ask() {
     const text = question.trim()
@@ -158,7 +161,13 @@ export function AskComposer({
         </div>
         <div className="ask-actions">
           {suggestions}
-          <label title="Also look up papers cited in the main PDF or open sidebar PDFs">
+          <label
+            title={
+              localOnly
+                ? 'Look for locally available cited papers only'
+                : 'Also look up cited papers by identifier or title online'
+            }
+          >
             <input
               type="checkbox"
               checked={follow}

@@ -26,7 +26,7 @@ async function forget() {
   await remove.click()
   await page.evaluate(() => {
     Object.keys(localStorage)
-      .filter((k) => k.startsWith('source:') || k === 'titles')
+      .filter((k) => k.startsWith('source:') || k.startsWith('verified-copy:') || k === 'titles')
       .forEach((k) => localStorage.removeItem(k))
   })
 }
@@ -98,6 +98,20 @@ try {
         calls.cancellations++
         cancelled.push(token)
       },
+      acceptPaper: async (ticket, id, hash) => {
+        window.fixture.accepted = { ticket, id, hash }
+      },
+      identifyReference: async ({ entry }) => {
+        window.fixture.reference = entry
+        return {
+          title: 'Attention Is All You Need',
+          year: '2017',
+          author: 'Vaswani',
+          venue: '',
+          uncertain: true,
+        }
+      },
+      cancelResearch: async () => {},
       findPaper: (...args) => {
         calls.searches++
         searched.push(args)
@@ -122,7 +136,21 @@ try {
             name: 'Other.pdf',
             data: new Uint8Array(await response.arrayBuffer()),
           })
-        } else task.resolve({ id: 'match', name: 'Source.pdf', data: new Uint8Array(bytes) })
+        } else if (outcome === 'version')
+          task.resolve({
+            id: 'preview',
+            name: 'Manuscript.pdf',
+            contentId: 'a'.repeat(64),
+            approval: 'ticket',
+            data: new Uint8Array(bytes),
+            publicCopy: {
+              url: 'https://repository.example/artifact',
+              version: 'accepted',
+              verify: true,
+              title: 'Attention Is All You Need',
+            },
+          })
+        else task.resolve({ id: 'match', name: 'Source.pdf', data: new Uint8Array(bytes) })
         await new Promise(requestAnimationFrame)
       },
     }
@@ -241,6 +269,34 @@ try {
   await button('Choose a PDF…').click()
   await firstPage.waitFor()
   assert.deepEqual(await calls(), beforeAttach)
+  assert.equal(await saved(), 1)
+  await forget()
+  await cite.click()
+  await fallback()
+  await finish('agent', 'version')
+  await button('Use this version').waitFor()
+  assert.equal(await saved(), 0)
+  assert.equal(await page.evaluate(() => window.fixture.accepted), undefined)
+  await button('repository.example').waitFor()
+  await snap('version-review')
+  await button('Skip this copy').click()
+  await manualOptions()
+  assert.equal(await page.evaluate(() => window.fixture.accepted), undefined)
+  await paper.getByText('Review the title for a public search').click()
+  await button('Identify with Terra').click()
+  await paper.getByText(/Uncertain match/).waitFor()
+  assert.match(await page.evaluate(() => window.fixture.reference), /Vaswani/)
+  assert.equal(await page.evaluate(() => window.fixture.pending.length), 0)
+  await button('Search for this title').click()
+  await fallback()
+  await finish('agent', 'version')
+  await button('Use this version').click()
+  await firstPage.waitFor()
+  assert.deepEqual(await page.evaluate(() => window.fixture.accepted), {
+    ticket: 'ticket',
+    id: 'preview',
+    hash: 'a'.repeat(64),
+  })
   assert.equal(await saved(), 1)
   assert.deepEqual(externalRequests, [])
   assert.deepEqual(errors, [])

@@ -19,14 +19,14 @@ test('library titles without metadata use the visible heading, including wrapped
   assert.equal(firstPageHeading([line('Example in the body of the article', 0.42)]), undefined)
 })
 
-test('allows only the known university paper directories and canonicalises the CMU alias', () => {
+test('untrusted PDF links have no special status on university websites', () => {
   const cmu = 'https://stat.cmu.edu/technometrics/70-79/VOL-12-01/v1201055.pdf'
   const uic = 'https://homepages.math.uic.edu/~author/papers/ridge.pdf'
   for (const url of [uic, cmu, 'https://stat.cmu.edu/technometrics/90-00/vol-42-01/v4201080.pdf']) {
-    assert.equal(publication(url)?.url, url)
-    assert.equal(publication(url + '?q=ignored#page=10')?.url, url)
+    assert.equal(publication(url), undefined)
+    assert.equal(publication(url + '?q=ignored#page=10'), undefined)
   }
-  assert.equal(publication(cmu.replace('stat.', 'www.stat.'))?.url, cmu)
+  assert.equal(publication(cmu.replace('stat.', 'www.stat.')), undefined)
   for (const url of [
     uic.replace('papers', 'views'),
     uic.replace('/papers/', '/papers/a/'),
@@ -132,7 +132,7 @@ test('inline definition previews display answer text only after valid source IDs
   }
   const displayed = []
   const request = async ({ onDelta, schema }) => {
-    assert.deepEqual(schema.required, ['evidence', 'answer', 'limitation', 'needsSource'])
+    assert.deepEqual(schema.required, ['evidence', 'answer', 'limitation', 'needsSource', 'localQuery'])
     for (const invalid of [
       'a private message',
       '{"question":"injected"',
@@ -197,7 +197,7 @@ test('missing definitions can follow two supplied references and name one backgr
     ['r3', 'r1'],
   )
   assert.equal(reply.backgroundTitle, lead)
-  assert.equal(reply.arxiv, '')
+  assert.equal('arxiv' in reply, false)
 })
 
 test('a reported gap for a setting requests its nearby source, even if the model cites a local mention', async () => {
@@ -233,13 +233,13 @@ test('a reported gap for a setting requests its nearby source, even if the model
     lookup: { id: 'r1', query: 'momentum exponential averages decay', arxiv: '2202.11111' },
   }
   const first = await answerResearch(payload, undefined, async ({ prompt, schema }) => {
-    assert.match(prompt, /each symbol controls/)
+    assert.match(prompt, /definitions, qualifications, units/)
     assert.ok(schema.required.includes('lookup'))
     assert.doesNotMatch(prompt, /A different study/)
     return partial
   })
   assert.deepEqual(first.findings, [])
-  assert.deepEqual(first.lookup, partial.lookup)
+  assert.deepEqual(first.lookup, { id: 'r1', query: partial.lookup.query })
   const empty = await answerResearch(payload, undefined, async () => ({
     ...partial,
     needsSource: false,
@@ -252,7 +252,7 @@ test('a reported gap for a setting requests its nearby source, even if the model
     ...partial,
     lookup: { ...partial.lookup, arxiv: 'https://example.org/file' },
   }))
-  assert.equal(unsafe.lookup.arxiv, '')
+  assert.equal('arxiv' in unsafe.lookup, false)
   const local = await answerResearch(payload, undefined, async () => ({
     ...partial,
     needsSource: false,
@@ -276,7 +276,7 @@ test('selection explanations verify author identities with a dedicated lookup', 
     else delete globalThis.window
   })
   const { investigate } = await import('../src/research.ts')
-  const author = { name: 'Ada J. García', field: 'machine learning' }
+  const author = { name: 'Ada J. García', field: '' }
   const profile = {
     title: 'Ada García | Example University',
     host: 'example.edu',
@@ -322,7 +322,7 @@ test('selection explanations verify author identities with a dedicated lookup', 
     limitation: '',
   })
   const gap = { summary: '', findings: [], limitation: 'Need more information.' }
-  const run = async (options = {}, overrides = {}, selected = author) => {
+  const run = async (options = {}, overrides = {}, selected = author, sourceBook = book) => {
     const calls = [],
       lookups = [],
       reports = [],
@@ -370,11 +370,12 @@ test('selection explanations verify author identities with a dedicated lookup', 
       ...overrides,
     })
     const done = investigate(
-      book,
+      sourceBook,
       { ...base, ...options },
       {
-        books: new Map([[book.id, book]]),
+        books: new Map([[sourceBook.id, sourceBook]]),
         indexed: async () => {},
+        reviewPublic: overrides.reviewPublic ?? (async (kind, suggestion) => suggestion),
         report: (r) => reports.push(r),
         signal: controller.signal,
       },
@@ -453,14 +454,22 @@ test('selection explanations verify author identities with a dedicated lookup', 
         { web: false },
         { follow: false },
         { explain: false },
-        { selected: 'learning rate warmup' },
         { selected: '80%' },
         { selected: 'Figure 1' },
-        { selected: 'Linear learning rate warmup' },
         { selected: 'Ada '.repeat(30) },
       ]) {
         const { calls, lookups } = await run(options)
         assert.equal(calls[0].allowAuthor, undefined)
+        assert.deepEqual(lookups, [])
+      }
+      for (const selected of [
+        'learning rate warmup',
+        '李娜',
+        'bell hooks',
+        'Linear learning rate warmup',
+      ]) {
+        const { calls, lookups } = await run({ selected }, {}, false)
+        assert.equal(calls[0].allowAuthor, true)
         assert.deepEqual(lookups, [])
       }
       const unavailable = await run({}, { searchAuthor: undefined })
@@ -475,6 +484,53 @@ test('selection explanations verify author identities with a dedicated lookup', 
       const mismatch = await run({}, {}, { ...author, name: 'Alex Brown' })
       assert.deepEqual(mismatch.lookups, [])
       assert.deepEqual(mismatch.result.findings, [])
+    },
+  )
+  await t.test('private suggestions are editable and only the approved text is searched', async () => {
+    for (const choice of ['', 'tide tables']) {
+      const { concepts, lookups } = await run(
+        {},
+        {
+          answerResearch: async () => gap,
+          reviewPublic: async (kind, draft) => {
+            assert.equal(kind, 'term')
+            assert.equal(draft, 'graph learning')
+            return choice
+          },
+        },
+      )
+      assert.deepEqual(concepts, choice ? [choice] : [])
+      assert.deepEqual(lookups, [])
+    }
+    const { lookups } = await run({}, { reviewPublic: async () => '' })
+    assert.deepEqual(lookups, [])
+  })
+  await t.test(
+    'a private local query can recover missing evidence in the language of the document',
+    async () => {
+      const source = 'Les trajets ont diminué de moitié.'
+      const extra = { ...book.sheets[0], rows: [{ ...box, text: source }] }
+      const bilingual = { ...book, sheets: [...book.sheets, extra] }
+      const turns = []
+      const { result, lookups, concepts } = await run(
+        { follow: false, web: false, selected: 'Journey times' },
+        {
+          answerResearch: async (input) => {
+            turns.push(input)
+            const passage = input.evidence.find((e) => e.text.includes('trajets'))
+            return passage
+              ? cited('Journey times halved.', passage.id)
+              : { ...gap, localQuery: 'trajets moitié' }
+          },
+        },
+        false,
+        bilingual,
+      )
+      assert.equal(turns.length, 2)
+      assert.equal(result.evidence[0].text, source)
+      assert.equal(result.evidence[0].to.page, 1)
+      assert.deepEqual(lookups, [])
+      assert.deepEqual(concepts, [])
     },
   )
   await t.test('generic retries never inherit author classification or synthesis flags', async () => {

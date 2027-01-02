@@ -1,4 +1,4 @@
-import { joinText, loc, normal, terms, type Place, type Rect, type Row, type Sheet } from './core.ts'
+import { joinText, loc, normal, type Place, type Rect, type Row, type Sheet } from './core.ts'
 import { clipGeometry, printedLabel } from './clipGeometry.ts'
 import { readingColumns, sectionAt, webRange } from './sections.ts'
 import type { Paper } from './paper.ts'
@@ -284,7 +284,7 @@ function* candidates(book: Paper): Generator<Candidate> {
           )
       for (const rows of paragraphs(body, headings)) {
         const text = prose(joinText(rows))
-        if (!text || (!book.web && (text.length < 38 || !/\p{L}{3}/u.test(text)))) continue
+        if (!text || (!book.web && !/[\p{L}\p{N}]/u.test(text))) continue
         const { x, y } = rows[0]
         const section = sectionAt(layout, { page, x, y })
         if (/^(?:references|bibliography|works cited)\s*$/i.test(section?.label ?? '')) continue
@@ -323,14 +323,15 @@ const notation = (value: string) =>
     .toLowerCase()
     .replace(/\b([a-z]+)(?=[ _{]*\d)/g, (word) => greek.get(word) ?? word)
     .replace(/([α-ω])\s*_?\s*\{?(\d+)\}?/gu, '$1$2')
+// The index matches printed words and notation. Never remove a subject
+// (even a very common one) or choose a paper section based on a discipline.
+const segments = new Intl.Segmenter('und', { granularity: 'word' })
 const tokenize = (text: string) =>
-  terms(notation(text)).map((t) =>
-    t.length > 5
-      ? t.replace(/(?:ing|ed|s)$/, '')
-      : t.length > 3 && !/ss$/.test(t)
-        ? t.replace(/s$/, '')
-        : t,
-  )
+  (notation(text).match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).flatMap((t) => {
+    if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(t))
+      return [...segments.segment(t)].filter((x) => x.isWordLike).map((x) => x.segment)
+    return t.length > 3 && !/ss$/.test(t) ? t.replace(/s$/, '') : t
+  })
 const labelOf = (p?: Place) => (p ? [p.label, p.detail].filter(Boolean).join(' ') : '')
 function build(book: Paper) {
   const df = new Map<string, number>()
@@ -351,8 +352,19 @@ function build(book: Paper) {
   return { items, df }
 }
 const cache = new WeakMap<Paper, ReturnType<typeof build>>()
-const boilerplate =
-  /\b(?:did|authors?|main|key|different|various|work(?:ed|s)?|say|explain|describe[ds]?|compar(?:e|ed|ing)|defin(?:e[ds]?|itions?)|methods?|tables?|figures?|equations?|papers?|original(?:ly)?|introduc(?:e|ed)|own|summari[sz]e|approach(?:es)?|propos(?:e|ed))\b/g
+// If there are no lexical hits, let the reader see representative
+// passages spread across the document and request a different local query.
+export function sampleEvidence(book: Paper, limit: number): Evidence[] {
+  const index = cache.get(book) ?? build(book)
+  if (book.ready) cache.set(book, index)
+  const prose = index.items.filter(({ e }) => e.to.kind === 'passage')
+  const items = prose.length ? prose : index.items
+  if (items.length <= limit) return items.map(({ e }) => e)
+  return Array.from(
+    { length: limit },
+    (_, i) => items[Math.floor((i * (items.length - 1)) / Math.max(1, limit - 1))].e,
+  )
+}
 export const labels = (s: string) =>
   Array.from(
     s.matchAll(
@@ -374,7 +386,9 @@ export function evidenceFor(
   if (book.ready) cache.set(book, index)
   const { items, df } = index
   const q = normal(query).toLowerCase()
-  const words = [...new Set(tokenize(q.replace(boilerplate, ' ')))].slice(0, 60)
+  const words = [...new Set(tokenize(q))]
+    .filter((w) => !/^(the|is|of|to|are|a|an|in|how|what|do|does|did|and|or|on|at|it|you)$/.test(w))
+    .slice(0, 60)
   const explicit = new Set(labels(query))
   const codes = (q.match(/\b[a-z]{1,3}\d{1,3}\b/g) ?? [])
     .slice(0, 16)
@@ -385,56 +399,12 @@ export function evidenceFor(
     purpose === 'explanation'
       ? undefined
       : q.match(/\b(figures?|equations?|tables?)\b/)?.[1]?.replace(/s$/, '')
-  const inventory =
-    /\b(?:which|what|list|name|enumerate)\b/.test(q) &&
-    /\b(?:tested|compared|evaluated|studied|used)\b/.test(q)
   const namedObjects = items.filter(
     ({ e }) =>
       e.to.kind !== 'passage' &&
       explicit.has(e.to.kind.slice(0, 2) + e.to.label.toLowerCase().split(' ').at(-1)),
   )
-  const provenance =
-    /\b(?:sources?|papers|cit(?:e[ds]?|ations?)|references?|introduced|original(?:ly)?|proposed|prior|inspired|adapted|provenance|attribut\w*)\b/.test(
-      q,
-    )
-  const methods =
-    /\b(?:methods?|approach(?:es)?|techniques?|rules?|compar\w*|procedures?|algorithms?|baselines?)\b/.test(
-      q,
-    )
-  const origins = methods && provenance
   const page = q.match(/\b(?:page|p)\.?\s+(\d+)\b/)?.[1]
-  const resultSummary =
-    /^(?:what (?:are|were) (?:the |their )?(?:main |key )?(?:results?|findings?|outcomes?)|what (?:did|do) (?:the authors|they|you) (?:find|conclude))\??$/.test(
-      q,
-    ) ||
-    (methods && !words.length && /\bcompar\w*/.test(q))
-  const overview =
-    resultSummary ||
-    /^(?:what (?:did|do) (?:the authors|they|you) do|how does (?:this|it) work|what(?:'s| is) the (?:point|goal|purpose) of (?:this|the) paper)\??$/.test(
-      q,
-    ) ||
-    /^(?:what(?:'s| is) (?:this|the) (?:paper|study)(?: about)?\??$|(?:tl;?\s?dr|summary|summari[sz]e|overview)\b)/i.test(
-      q,
-    ) ||
-    /\b(?:main|key|principal|major|central) (?:claims?|results?|contributions?|findings?|takeaways?|argument)\b/.test(
-      q,
-    )
-  const caveats =
-    /\b(?:limitations?|weakness\w*|caveats?|shortcomings?|future work|generali[sz]ability)\b/.test(q)
-  const performance = /\b(?:best|strongest|winner|highest|outperform\w*)\b/.test(q)
-  const countNoun = /\b(?:how many|number of)\s+(\w+)/.exec(q)?.[1]
-  const count =
-    countNoun &&
-    new RegExp(
-      '\\b(?:\\d[\\d,]*|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty)\\s+' +
-        countNoun +
-        '\\b',
-      'i',
-    )
-  const technical =
-    !/\b(?:better|worse|best|performance|limit\w*|results?|weakness\w*|impact|effect|ablat\w*|sensitivit\w*|accurac\w*)\b/.test(
-      q,
-    )
   const ranked = items.map(({ e, counts, size, context, heading, plain }) => {
     const clip = e.to.kind !== 'passage'
     const specific = clip && namedObjects.some((item) => item.e === e)
@@ -454,7 +424,6 @@ export function evidenceFor(
       )
     )
       score += 9
-    const section = labelOf(e.section)
     const key = e.section?.key
       ?.replace(/^(?:sub)*section\./, 'se')
       .replace(/^appendix\./, 'ap')
@@ -473,92 +442,22 @@ export function evidenceFor(
     if (words.length > 1 && (' ' + plain + ' ').includes(' ' + words.join(' ') + ' ')) score += 5
     if (codes.some((code) => code.test(e.text))) score += 12
     if (requested === e.to.kind && words.some((word) => context.has(word) && /\d/.test(word))) score += 8
-    if (
-      inventory &&
-      e.to.kind === 'table' &&
-      words.some((word) => counts.has(word) || heading.has(word))
-    ) {
-      if (words.some((word) => tokenize(e.text.slice(0, 110)).includes(word))) score += 5
-      if (e.refs.length) score += 6
-      if (e.to.page < book.sheets.length * 0.35) score += 4
-    }
     if (page && e.to.page === Number(page) - 1) score += q.includes(e.to.kind) ? 60 : 30
-    const quantity = count && count.exec(e.text)
-    if (quantity) {
-      score += 9
-      if (/\b(?:all|we (?:compare|test|study|evaluate)|across|in total)\b/i.test(e.text)) score += 4
-      if (
-        e.to.page < book.sheets.length * 0.3 ||
-        /abstract|results|method|introduction|design/i.test(section)
-      )
-        score += 3
-      const lead = e.text.slice(Math.max(0, quantity.index - 42), quantity.index)
-      if (/\bwe (?:compare|test|study|evaluate|use|include|consider) (?:all )?$/i.test(lead)) score += 6
-      if (e.to.kind === 'table' && quantity.index < 55) score += 5
-    }
-    if (overview) {
-      if (/abstract|contributions?|conclusions?/i.test(section)) score += 12
-      else if (e.to.page === 0 && !clip) score += 5
-      if (/(?:^|\b)(?:results?|findings?)\b/i.test(section)) {
-        score += resultSummary ? 13 : 6
-        if (e.to.kind === 'table') score += 2
-      }
-    }
-    if (performance && /\b(?:best|strongest|highest|outperform\w*|top[- ]rank\w*)\b/i.test(e.text)) {
-      if (/^(?:\d+\.?\s*)?(abstract|results?|contributions?|conclusions?)\s*$/i.test(section)) score += 7
-      if (e.to.kind === 'table') score += 2
-    }
-    if (caveats && /limitation|discussion|future work|conclusion|caveat/i.test(section)) {
-      score += 3
-      if (
-        /\b(?:unclear|limitation\w*|generali[sz]\w*|cannot|lack\w*|do(?:es)? not|future work|we have no|remains?)\b/i.test(
-          e.text,
-        )
-      )
-        score += 8
-    }
-    if (
-      methods &&
-      !words.length &&
-      !overview &&
-      technical &&
-      /\b(methods?|approach(?:es)?|rules?|framework)\b/i.test(e.text)
-    ) {
-      score += e.to.kind === 'table' ? 7 : 3
-    }
-    if (provenance && e.refs.length) {
-      score += Math.min(6, e.refs.length) * (origins ? 1.7 : 0.2)
-      if (origins && e.to.kind === 'table') score += 9
-      if (origins && /related work|prior work/i.test(section)) score += 2
-    }
     if (clip && requested === e.to.kind && !explicit.size) score += score ? 10 : 1.5
-    if (!score) return { score, e }
-    if (!clip && size < 15) score *= 0.65
-    if (technical && !explicit.size && !origins && !overview && !caveats && !count) {
-      if (
-        !clip &&
-        words.some((w) => counts.has(w)) &&
-        /\b(?:we (?:introduce|propose|define|present|develop|train|learn)|in this (?:work|paper)|formally|we assume|[Dd]efinition \d+)\b/i.test(
-          e.text,
-        )
-      )
-        score *= 1.3
-      if (/methods?|approach|framework|design|definition|procedures?|methodology/i.test(section))
-        score *= 1.16
-      if (
-        requested !== e.to.kind &&
-        (/discussion|related work|conclusion|limit\w*|sensitivity|proof|appendix/i.test(section) ||
-          /^Proof\b/i.test(e.text))
-      )
-        score *= 0.6
-      if (words.length && words.every((w) => heading.has(w)) && heading.size <= words.length + 2)
-        score *= 1.3
-      if (e.to.page < book.sheets.length * 0.3) score *= 1.14
-      if (e.to.page === 0 && !section && !clip && e.text.length < 160) score *= 0.5
+    if (score) {
+      // Prefer a complete passage to a stray heading. Use position and
+      // linked sources as tie breakers, regardless of subject or language.
+      if (!clip && size < 5) score *= 0.6
+      if (e.refs.length) score += Math.min(1.5, e.refs.length * 0.25)
+      score *= 1 + 0.18 / (1 + e.to.page)
     }
     return { score, e }
   })
   const hits = ranked.filter((x) => x.score > 0).sort((a, b) => b.score - a.score)
+  if (purpose === 'question' && !hits.length && /[?？؟]$/.test(q)) {
+    const sections = items.filter(({ e }) => e.section && e.to.kind === 'passage')
+    if (sections.length) return sections.slice(0, limit).map(({ e }) => e)
+  }
   if (purpose !== 'explanation') return hits.slice(0, limit).map(({ e }) => e)
   // A block of aligned equations often has several destinations covering
   // the same lines. Leave room for the surrounding derivation and prose.

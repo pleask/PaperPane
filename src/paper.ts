@@ -29,7 +29,20 @@ import {
 } from './core.ts'
 GlobalWorkerOptions.workerSrc = worker
 
+export type PublicCopy = {
+  url: string
+  year?: number
+  catalogue?: boolean
+  claimedDoi?: string
+  doi?: string
+  title?: string
+  version?: 'preprint' | 'accepted' | 'published' | 'unknown'
+  verify?: boolean
+}
 export type Source = {
+  publicCopy?: PublicCopy
+  nextLead?: string
+  approval?: string
   id: string
   name: string
   data: Uint8Array
@@ -82,6 +95,7 @@ export class Paper {
   folder?: FolderNotes
   notice?: string
   imported: Note[] = []
+  publicCopy?: PublicCopy
   private sourceNotes?: Imported
   web?: WebDocument
   private document?: PDFDocumentProxy
@@ -103,6 +117,7 @@ export class Paper {
   private constructor(file: Source, pdf?: PDFDocumentProxy) {
     this.document = pdf
     this.id = file.id
+    this.publicCopy = file.publicCopy
     this.name = file.name
     this.title = file.title || file.name.replace(/\.(pdf|html?)$/i, '')
     this.snapshot = !!file.snapshot

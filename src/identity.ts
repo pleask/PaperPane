@@ -1,4 +1,4 @@
-import { titleKey } from '../desktop/publications.mjs'
+import { titleKey, distinctiveTitle } from '../desktop/publications.mjs'
 import type { Row } from './core.ts'
 
 const key = (s: string) => titleKey(s.replace(/\u00ad/g, ''))
@@ -58,13 +58,12 @@ export function firstPageHeading(rows: Row[]) {
     ?.replace(/[-‐\u00ad]\n/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-  if (heading && heading.length <= 300 && key(heading).length >= 8 && /\p{L}/u.test(heading))
-    return heading
+  if (heading && heading.length <= 300 && distinctiveTitle(heading)) return heading
 }
 
 export function confirmsTitle(expected: string, pdfTitle: string, rows: Row[]): boolean {
   const wanted = key(expected)
-  if (wanted.length < 8 || !/\p{L}/u.test(wanted)) return false
+  if (!distinctiveTitle(wanted)) return false
   const text = prominentLines(rows)
   if (text === undefined) return key(pdfTitle) === wanted
   // PDFs can break a word at a line-end hyphen or after the first full-size
