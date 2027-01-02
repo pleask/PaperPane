@@ -16,7 +16,7 @@
 .clip-view .clip-image:hover {
   outline-color: var(--hover);
 }
-.clip-view .clip-image ~ .clip-image {
+.clip-view .printed-object + .printed-object {
   margin-top: 8px;
 }
 .clip-view .clip-image:focus-visible {
@@ -111,4 +111,19 @@ dialog.clip-dialog {
   border-radius: 7px;
   box-shadow: 0 10px 48px #342a364d;
   background: white;
+}
+
+.chart-action {
+  font:
+    560 12px/1.35 Inter,
+    sans-serif;
+  color: var(--plum);
+  margin: 8px 0 -4px;
+  padding: 6px 8px;
+  user-select: none;
+}
+.web-chart-action {
+  margin: -0.75em 0 1em;
+  line-height: 1;
+  user-select: none;
 }

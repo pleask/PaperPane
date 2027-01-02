@@ -14,6 +14,7 @@ import { directPaper } from './references.ts'
 import { NoteLayer, usePageNotes } from './NoteLayer.tsx'
 import { useNoteHints } from './NotePreview.tsx'
 import { WebMargin } from './WebMargin.tsx'
+import { WebTableActions } from './ChartAction.tsx'
 import { WebContent } from './WebContent.tsx'
 import { webLayout, webSelection } from './webGeometry.ts'
 import type { WebDocument } from './webDocument.ts'
@@ -256,6 +257,7 @@ export function WebViewer(props: WebProps) {
         }}
       >
         <WebContent nodes={nodes} onLink={follow} onHover={hover} />
+        {!range && !side && <WebTableActions key={book.id} flow={flow} book={book} />}
         {!range && (
           <WebMargin
             scroll={scroll}

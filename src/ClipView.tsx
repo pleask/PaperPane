@@ -5,6 +5,7 @@ import { displayPaper, useDarkPaper } from './appearance.ts'
 import { clipBounds, clipContinuations, clipLabel } from './clips.ts'
 import { clamp, type Place, type Rect } from './core.ts'
 import type { Paper } from './paper.ts'
+import { ChartAction } from './ChartAction.tsx'
 import './clip.css'
 
 type Props = { book: Paper; to: Place; excerpt: string; preview?: boolean }
@@ -203,17 +204,30 @@ function Picture({
             </span>
           )
         return (
-          <Frame
-            key={i}
-            crop={crop}
-            title={title}
-            maxWidth={
-              to.kind === 'footnote'
-                ? Math.ceil(crop.box.w * book.sheets[crop.page.pageNumber - 1].width * 1.8)
-                : undefined
-            }
-            description={i ? title : to.detail || title}
-          />
+          <div key={i} className="printed-object">
+            <Frame
+              crop={crop}
+              title={title}
+              maxWidth={
+                to.kind === 'footnote'
+                  ? Math.ceil(crop.box.w * book.sheets[crop.page.pageNumber - 1].width * 1.8)
+                  : undefined
+              }
+              description={i ? title : to.detail || title}
+            />
+            {!preview && (to.kind === 'table' || to.kind === 'figure' || to.kind === 'region') && (
+              <ChartAction
+                source={{
+                  kind: to.kind,
+                  name: book.name,
+                  label: title,
+                  page: crop.page,
+                  box: crop.box,
+                  original: <Bitmap crop={crop} description={title} />,
+                }}
+              />
+            )}
+          </div>
         )
       })}
       {failed && to.kind === 'table' && (
