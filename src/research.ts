@@ -116,17 +116,15 @@ function anchorEvidence(book: Paper, study: Research): Evidence | undefined {
   const center = box.x + box.w / 2,
     lo = Math.max(0, box.y - 0.078),
     hi = Math.min(1, (at.boxes?.at(-1)?.y ?? box.y) + 0.085)
-  const nearby = sheet.rows.filter((r) => r.y + r.h > lo && r.y < hi)
   const column = columnAt(book, { page: at.page, x: center, y: box.y + box.h / 2 })
-  const rows = column?.rows.length
-    ? nearby.filter(
-        (r) =>
-          column.rows.includes(r) ||
-          at.boxes?.some(
-            (b) => b.x < r.x + r.w && r.x < b.x + b.w && b.y < r.y + r.h && r.y < b.y + b.h,
-          ),
-      )
-    : nearby
+  // A deliberate cross-column range can run from near the bottom of the
+  // left column to the top of the right one. Keep all selected lines even
+  // if the last line is above the first. Limit extra context to one column.
+  const rows = sheet.rows.filter(
+    (r) =>
+      (r.y + r.h > lo && r.y < hi && (!column?.rows.length || column.rows.includes(r))) ||
+      at.boxes?.some((b) => b.x < r.x + r.w && r.x < b.x + b.w && b.y < r.y + r.h && r.y < b.y + b.h),
+  )
   if (!rows.length) return
   const text = rows
     .map((r) => r.text)

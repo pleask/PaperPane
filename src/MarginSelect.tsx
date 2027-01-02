@@ -1,9 +1,11 @@
 import { useRef, useState, useEffect, type PointerEvent, type RefObject } from 'react'
 import { ScanLine } from 'lucide-react'
 import { clamp, type Place, type Row } from './core.ts'
-import { edgeAt, lineBands, regionBetween, type Edge, type Side } from './lineRange.ts'
+import { edgeAt, lineBands, marginRegions, type Edge, type Side } from './lineRange.ts'
 import type { Paper } from './paper.ts'
 import './margin.css'
+
+export type MarginScope = { side: Side; fullWidth: boolean; choose: (fullWidth: boolean) => void }
 
 type Props = {
   book: Paper
@@ -15,10 +17,10 @@ type Props = {
   range: number[]
   onStart: () => void
   selected?: Place
-  onPick: (to: Place, bounds: DOMRect) => void
+  onPick: (to: Place, bounds: DOMRect, scope?: MarginScope) => void
 }
-type Drag = { id: number; start: Edge; side: Side; at: number; clientY: number }
-type Preview = { from: Edge; to: Edge; side: Side; dragging: boolean }
+type Drag = { id: number; start: Edge; side: Side; at: number; clientY: number; fullWidth: boolean }
+type Preview = { from: Edge; to: Edge; side: Side; dragging: boolean; fullWidth: boolean }
 
 const indexed = new WeakMap<
   HTMLCanvasElement,
@@ -124,7 +126,7 @@ export function MarginSelect({
     paint((prev) =>
       prev?.dragging && prev.to.page === to.page && prev.to.top === to.top
         ? prev
-        : { from: d.start, to, side: d.side, dragging: true },
+        : { from: d.start, to, side: d.side, dragging: true, fullWidth: d.fullWidth },
     )
   }
   function stop() {
@@ -182,6 +184,7 @@ export function MarginSelect({
       id: e.pointerId,
       start: locate(e.clientY, side),
       side,
+      fullWidth: e.shiftKey,
       at: e.clientY,
       clientY: e.clientY,
     }
@@ -205,34 +208,57 @@ export function MarginSelect({
         prev &&
         !prev.dragging &&
         prev.side === side &&
+        prev.fullWidth === e.shiftKey &&
         prev.from.page === hit.page &&
         prev.from.top === hit.top
           ? prev
-          : { from: hit, to: hit, side, dragging: false },
+          : { from: hit, to: hit, side, dragging: false, fullWidth: e.shiftKey },
       )
     }
   }
+  function horizontal(rect: { x: number; w: number }) {
+    const visible = (x: number) => width * clamp(x - crop, 0, 1 - 2 * crop)
+    return { left: visible(rect.x), right: visible(rect.x + rect.w) }
+  }
   function finish(e: PointerEvent) {
-    if (drag.current?.id !== e.pointerId) return
-    const clip = regionBetween(drag.current.start, locate(e.clientY, drag.current.side))
+    const d = drag.current
+    if (!d || d.id !== e.pointerId) return
+    const { full, column } = marginRegions(
+      d.start,
+      locate(e.clientY, d.side),
+      book.sheets[d.start.page].rows,
+      d.side,
+    )
     stop()
-    const port = scroll.current?.getBoundingClientRect()
-    const area = root.current?.getBoundingClientRect()
-    if (!clip?.regions?.length || !port || !area) return
-    // Anchor to the visible portion, even after auto-scrolling the start of a
-    // long drag off screen. Keep the uncropped PDF coordinates on the Place.
-    const first = clip.regions[0]
-    const last = clip.regions.at(-1)!
-    const start = pages[first.page]
-    const end = pages[last.page]
-    const top = Math.max(port.top, area.top + start.top + start.height * first.rect.y)
-    const bottom = Math.min(port.bottom, area.top + end.top + end.height * (last.rect.y + last.rect.h))
-    const left = Math.max(port.left, area.left)
-    const right = Math.min(port.right, area.right)
-    onPick(clip, new DOMRect(left, top, right - left, Math.max(0, bottom - top)))
+    if (!full) return
+    const choose = (fullWidth: boolean) => {
+      const clip = fullWidth || !column ? full : column
+      const port = scroll.current?.getBoundingClientRect()
+      const area = root.current?.getBoundingClientRect()
+      if (!clip.regions?.length || !port || !area) return
+      // Anchor to the visible portion, even after auto-scrolling the start of
+      // a long drag off screen. Keep uncropped PDF coordinates on the Place.
+      const first = clip.regions[0]
+      const last = clip.regions.at(-1)!
+      const start = pages[first.page]
+      const end = pages[last.page]
+      const top = Math.max(port.top, area.top + start.top + start.height * first.rect.y)
+      const bottom = Math.min(port.bottom, area.top + end.top + end.height * (last.rect.y + last.rect.h))
+      const edges = horizontal(first.rect)
+      const left = Math.max(port.left, area.left + edges.left)
+      const right = Math.min(port.right, area.left + edges.right)
+      onPick(
+        clip,
+        new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top)),
+        column && { side: d.side, fullWidth, choose },
+      )
+    }
+    choose(d.fullWidth)
   }
 
-  const clip = selected ?? (preview && regionBetween(preview.from, preview.to))
+  const choices =
+    preview && marginRegions(preview.from, preview.to, book.sheets[preview.from.page].rows, preview.side)
+  const clip = selected ?? (preview?.fullWidth ? choices?.full : (choices?.column ?? choices?.full))
   const target = preview?.to
   return (
     <div
@@ -259,7 +285,7 @@ export function MarginSelect({
             data-edge={edge}
             key={n + '-' + edge}
             style={{ top, height, [edge]: -outside, width: outside + inside[edge] }}
-            title="Click to select a line or drag to select several lines"
+            title="Click or drag to select lines. Hold Shift to select the full width."
             onPointerDown={(e) => start(e, edge)}
           />
         ))
@@ -273,6 +299,8 @@ export function MarginSelect({
               className="margin-band"
               style={{
                 top: pages[page].top + rect.y * pages[page].height,
+                left: horizontal(rect).left,
+                right: visibleWidth - horizontal(rect).right,
                 height: rect.h * pages[page].height,
               }}
             />

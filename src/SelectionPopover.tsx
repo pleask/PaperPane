@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
+  Columns2,
+  MoveHorizontal,
   Globe,
   Copy,
   LoaderCircle,
@@ -57,7 +59,7 @@ function useAnchor(bounds: DOMRect, withPanel: boolean) {
       )
       const above = bounds.top - gap - top,
         below = h - bounds.bottom - 2 * gap
-      const up = above >= (withPanel ? Math.min(320, h * 0.45) : 48) || above > below
+      const up = above >= (withPanel ? Math.min(320, h * 0.45) : root.offsetHeight) || above > below
       const min = withPanel ? 168 : root.offsetHeight
       const maxHeight = Math.min(h - top - gap, Math.max(min, up ? above : below))
       root.dataset.side = up ? 'above' : 'below'
@@ -202,6 +204,7 @@ export function SelectionPopover({
   const pending = state === 'waiting' || state === 'working'
   const region = selection.at.kind === 'region'
   const imageOnly = region && !selection.quote
+  const { scope } = selection
   async function copy() {
     try {
       if (imageOnly) {
@@ -238,6 +241,27 @@ export function SelectionPopover({
         if (e.button === 0 && (e.target as Element).closest('button')) e.preventDefault()
       }}
     >
+      {scope && (
+        <div className="selection-scope" role="group" aria-label="Selection width">
+          <button
+            type="button"
+            aria-pressed={!scope.fullWidth}
+            onClick={() => scope.fullWidth && scope.choose(false)}
+          >
+            <Columns2 size={13} aria-hidden="true" />
+            {scope.side === 'left' ? 'Left column' : 'Right column'}
+          </button>
+          <button
+            type="button"
+            aria-pressed={scope.fullWidth}
+            onClick={() => !scope.fullWidth && scope.choose(true)}
+            title="Include both columns. Shift-drag in the margin to select the full width."
+          >
+            <MoveHorizontal size={13} aria-hidden="true" />
+            Full width
+          </button>
+        </div>
+      )}
       <div className="selection-toolbar">
         <button
           onClick={add}

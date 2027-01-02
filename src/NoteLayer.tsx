@@ -1,7 +1,8 @@
 import { NotePreviews, useNoteHints } from './NotePreview.tsx'
 import { createContext, useContext, type CSSProperties, type ReactNode } from 'react'
 import { MessageSquareText } from 'lucide-react'
-import type { Jump, Rect } from './core.ts'
+import type { Jump, Rect, Row } from './core.ts'
+import { selectedColumn } from './columns.ts'
 import type { Note } from './notes.ts'
 import { noteLabel, notePages } from './notes.ts'
 
@@ -68,6 +69,7 @@ export function usePageNotes(id: string, page: number, clip?: Rect) {
 
 export function NoteLayer({
   points,
+  rows,
   linked,
   edit,
   height,
@@ -75,6 +77,7 @@ export function NoteLayer({
   trimmed,
 }: {
   points: Mark[]
+  rows?: Row[]
   linked?: string
   edit: (note: Note) => void
   height: number
@@ -82,7 +85,7 @@ export function NoteLayer({
   trimmed: boolean
 }) {
   const hints = useNoteHints()
-  const occupied: number[] = []
+  const margins: Record<'left' | 'right', number[]> = { left: [], right: [] }
   const pinned: { x: number; y: number }[] = []
   return (
     <>
@@ -105,7 +108,10 @@ export function NoteLayer({
           while (taken() && top > 22) top -= 21
           pinned.push({ x: rect.x, y: top })
         }
+        // Notes aligned on opposite sides have independent margin tracks.
+        const side = (first && rows && selectedColumn(rows, rect)) || 'left'
         if (first && !anchored) {
+          const occupied = margins[side]
           while (occupied.some((y) => Math.abs(y - top) < 21) && top < height - 43) top += 21
           while (occupied.some((y) => Math.abs(y - top) < 21) && top > 22) top -= 21
           occupied.push(top)
@@ -131,7 +137,7 @@ export function NoteLayer({
                 }
                 style={{
                   top,
-                  left: anchored
+                  [anchored ? 'left' : side]: anchored
                     ? 'clamp(0px, ' + rect.x * 100 + '%, calc(100% - 19px))'
                     : trimmed
                       ? '6.6%'

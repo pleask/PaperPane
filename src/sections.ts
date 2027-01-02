@@ -1,3 +1,4 @@
+import { columnBands, estimateGutter } from './columns.ts'
 import { printedHeadings } from './headings.ts'
 import { clamp, normal, type Place, type Pos, type Rect, type Row, type Sheet } from './core.ts'
 
@@ -74,34 +75,43 @@ function pageParts(sheet: Sheet, page: number, headers: Set<string>) {
       parts.push({ page, rect: { x, y, w: x1 - x, h: y1 - y }, rows: lines })
   }
 
-  // Estimate the gutter from long lines of prose. Tables can also have a
-  // central gutter but usually have few such lines and plenty of wide ones.
-  const prose = rows.filter(
-    (t) => t.w > 0.12 && t.h > 0.008 && t.text.length >= 15 && /\p{L}{3}/u.test(t.text),
-  )
-  const left = prose.filter((t) => t.x < 0.24 && right(t) <= 0.515)
-  const rightLines = prose.filter((t) => t.x >= 0.46 && t.x <= 0.62)
-  const wide = prose.filter((t) => t.x < 0.4 && right(t) > 0.567)
-  const pairs = Math.min(left.length, rightLines.length)
-  const narrowLayout = pairs >= 2 && pairs >= wide.length
-  // Even a short abstract can share a page with another column.
-  const shortColumns =
-    !wide.length &&
-    !narrowLayout &&
-    rows.filter((t) => t.x < 0.24 && t.w > 0.1 && right(t) < 0.505).length >= 2 &&
-    rows.filter((t) => t.x >= 0.49 && t.x < 0.6 && t.w > 0.1).length >= 2 &&
-    !rows.some((t) => t.x < 0.4 && right(t) > 0.565)
-  if (!narrowLayout && !shortColumns) {
+  const split = estimateGutter(rows)
+  if (!split) {
     add(l, top, r, end, rows)
     return parts
   }
-  const starts = (shortColumns ? rows.filter((t) => t.x >= 0.49 && t.x < 0.6) : rightLines).map(
-    (t) => t.x,
-  )
-  const ends = (shortColumns ? rows.filter((t) => t.x < 0.24 && right(t) < 0.505) : left).map(right)
-  const edge = percentile(starts, 0.15)
-  const leftEdge = percentile(ends, ends.length < 12 ? 1 : 0.95)
-  const gutter = clamp((Math.max(edge - 0.065, leftEdge) + edge) / 2, 0.45, 0.55)
+  const { prose, wide, gutter } = split
+  // A full-width illustration can follow a pair of columns and be
+  // followed by another pair. Never widen a passage above that illustration
+  // to include its neighbour just because the caption spans both columns.
+  const bands = columnBands(rows)
+  if (bands.length && wide.some((t) => centre(t) > bands[0].bottom)) {
+    const between = (start: number, stop: number) =>
+      rows.filter((t) => centre(t) >= start && centre(t) < stop)
+    for (const band of bands) {
+      const start = Math.max(top, band.top),
+        stop = Math.min(end, band.bottom)
+      add(l, top, r, start, between(top, start))
+      const body = between(start, stop)
+      add(
+        l,
+        start,
+        gutter,
+        stop,
+        body.filter((t) => t.x < gutter),
+      )
+      add(
+        gutter,
+        start,
+        r,
+        stop,
+        body.filter((t) => t.x >= gutter),
+      )
+      top = stop
+    }
+    add(l, top, r, end, between(top, end))
+    return parts
+  }
   // Full-width floats placed above BOTH columns are only read once. A
   // caption can be above the float, so locate the first prose below it.
   const lastWide = Math.max(0, ...wide.map(bottom).filter((y) => y < 0.6))

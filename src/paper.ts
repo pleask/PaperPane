@@ -2,6 +2,7 @@ import { generalNote, importedNote, type FolderNotes, type Imported } from './fo
 import { WebDocument } from './webDocument.ts'
 import type { Note } from './notes.ts'
 import { sectionHeadings } from './sections.ts'
+import { columnBands, columnRows, columnText } from './columns.ts'
 import { clipBounds } from './clips.ts'
 import { printedLabel } from './clipGeometry.ts'
 import { locateFootnotes } from './footnotes.ts'
@@ -15,7 +16,6 @@ import {
   clamp,
   footnoteKey,
   inOrder,
-  makeRows,
   named,
   normal,
   pagePlace,
@@ -54,6 +54,20 @@ function rect(view: ReturnType<PDFPageProxy['getViewport']>, bounds: number[]): 
     w: Math.abs(c - a) / view.width,
     h: Math.abs(d - b) / view.height,
   }
+}
+function pageRows(
+  v: ReturnType<PDFPageProxy['getViewport']>,
+  items: Awaited<ReturnType<PDFPageProxy['getTextContent']>>['items'],
+) {
+  const words: Row[] = []
+  for (const item of items) {
+    if (!('str' in item) || !item.str.trim()) continue
+    const [, , c, d, e, f] = item.transform
+    const h = Math.hypot(c, d) || item.height || 10
+    const r = rect(v, [e, f - h * 0.18, e + item.width, f + 0.83 * h])
+    words.push({ ...r, text: item.str })
+  }
+  return columnRows(words)
 }
 const clean = (s: string) => normal(s).replace(/[\u0000-\u001f]/g, '')
 const canOpen = (url: string) => /^https?:\/\//i.test(url)
@@ -304,6 +318,17 @@ export class Paper {
       this.sourceNotes = undefined
     }
   }
+  async selectionText(page: PDFPageProxy, sheet: Sheet) {
+    // Keep the PDF.js stream on ordinary indexed pages. An unindexed page
+    // can be opened far ahead of the scanner. Its own text is enough to get
+    // both correct native selection and margin targets on the first render.
+    if (sheet.indexed && !columnBands(sheet.rows).length) return page.streamTextContent()
+    const content = await page.getTextContent()
+    const view = page.getViewport({ scale: 1 })
+    if (!sheet.rows.length) sheet.rows = pageRows(view, content.items)
+    content.items = columnText(content.items, view, columnBands(sheet.rows))
+    return content
+  }
   private async pageIndex(n: number, sheet: Sheet) {
     const p = await this.pdf.getPage(n + 1),
       v = p.getViewport({ scale: 1 })
@@ -326,15 +351,7 @@ export class Paper {
         if (note && !this.imported.some((x) => x.id === note.id)) this.imported.push(note)
       }
     }
-    const words: Row[] = []
-    for (const item of content.items) {
-      if (!('str' in item) || !item.str.trim()) continue
-      const [, , c, d, e, f] = item.transform
-      const h = Math.hypot(c, d) || item.height || 10
-      const r = rect(v, [e, f - h * 0.18, e + item.width, f + 0.83 * h])
-      words.push({ ...r, text: item.str })
-    }
-    sheet.rows = makeRows(words)
+    sheet.rows = pageRows(v, content.items)
     const links = await Promise.all(
       ann
         .filter(

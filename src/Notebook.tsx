@@ -190,6 +190,12 @@ export function useNotebook(
     expand(false)
     setPanel({ mode: 'edit', initial: note, fromList })
   }
+  function samePrintedLine(a: Place, b: Place) {
+    if (Math.abs(a.y - b.y) >= 0.003) return false
+    const first = a.boxes?.[0] ?? a.regions?.[0]?.rect
+    const second = b.boxes?.[0] ?? b.regions?.[0]?.rect
+    return !first || !second || (first.x < second.x + second.w && second.x < first.x + first.w)
+  }
   function begin(source: Paper, to: Place, quote = '', highlight = false) {
     if (!state.ready) {
       list()
@@ -210,7 +216,7 @@ export function useNotebook(
           (source.web
             ? source.web.rowAt(n.to.y) === source.web.rowAt(to.y) &&
               n.to.boxes?.[0]?.x === to.boxes?.[0]?.x
-            : Math.abs(n.to.y - to.y) < 0.003),
+            : samePrintedLine(n.to, to)),
       )
     if (existing) {
       if (highlight) tell('This passage is already highlighted.')

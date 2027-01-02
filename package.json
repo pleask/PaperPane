@@ -13,7 +13,7 @@
     "build": "npm run typecheck && vite build && node tools/assets.mjs",
     "sample": "node tools/sample.mjs",
     "test": "node --test tests/*.test.mjs",
-    "test:ui": "node tests/model-ui.mjs && node tests/reader.mjs && node tests/footnotes-ui.mjs && node tests/notes-ui.mjs && node tests/notes-context.mjs && node tests/dark-ui.mjs && node tests/async-stack.mjs && node tests/margin-ui.mjs && node tests/ask-ui.mjs && node tests/selection-ui.mjs && node tests/definition-ui.mjs && node tests/web-selection-ui.mjs && node tests/author-ui.mjs && node tests/follow-up-ui.mjs && node tests/account-ui.mjs && node tests/suggestions-ui.mjs",
+    "test:ui": "node tests/model-ui.mjs && node tests/reader.mjs && node tests/footnotes-ui.mjs && node tests/notes-ui.mjs && node tests/notes-context.mjs && node tests/dark-ui.mjs && node tests/async-stack.mjs && node tests/margin-ui.mjs && node tests/columns-ui.mjs && node tests/ask-ui.mjs && node tests/selection-ui.mjs && node tests/definition-ui.mjs && node tests/web-selection-ui.mjs && node tests/author-ui.mjs && node tests/follow-up-ui.mjs && node tests/account-ui.mjs && node tests/suggestions-ui.mjs",
     "test:definitions": "node tests/definitions-smoke.mjs",
     "test:theme": "node tests/theme-ui.mjs && node tests/theme-ui.mjs --dark",
     "test:terra": "node tests/terra-smoke.cjs",

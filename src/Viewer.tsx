@@ -25,7 +25,8 @@ import { Paper } from './paper.ts'
 import { AlertCircle, BookOpen, PanelRightOpen } from 'lucide-react'
 import { regionQuote } from './cardEvidence.ts'
 import type { PageView } from './suggestions.ts'
-import { MarginSelect } from './MarginSelect.tsx'
+import { MarginSelect, type MarginScope } from './MarginSelect.tsx'
+import { selectedColumn } from './columns.ts'
 
 export type Anchor = Pos & { span: number }
 export type Target = { book: Paper; to: Place; excerpt: string }
@@ -38,6 +39,7 @@ export type Selected = {
   // A document can also be open in the sidebar. Paint a margin selection
   // only in the viewer where the drag began.
   viewer?: { id: string; top: number; left: number }
+  scope?: MarginScope
 }
 export type ViewHandle = {
   jump: (to: Pos) => void
@@ -182,9 +184,11 @@ export const Page = memo(function Page({
       // A two-column page can appear twice, one slice per column. Filter at
       // the source so dragging a selection across slices never copies a whole
       // page in between or includes text from the next section.
-      const content = clip ? await page.getTextContent().catch(() => null) : undefined
+      const content = await (clip ? page.getTextContent() : book.selectionText(page, sheet)).catch(
+        () => null,
+      )
       if (content === null || !alive) return
-      if (content && clip) {
+      if (clip && 'items' in content) {
         content.items = content.items.filter((item) => {
           if (!('str' in item)) return false
           const [, , c, d, e, f] = item.transform
@@ -194,7 +198,7 @@ export const Page = memo(function Page({
       }
       layer = new TextLayer({
         container: text,
-        textContentSource: content ?? page.streamTextContent(),
+        textContentSource: content,
         viewport: v,
       })
       await layer.render().catch(() => {})
@@ -316,6 +320,7 @@ export const Page = memo(function Page({
           {!!notes.points?.length && (
             <NoteLayer
               points={notes.points}
+              rows={sheet.rows}
               linked={highlight?.noteId}
               edit={notes.edit}
               height={height}
@@ -329,9 +334,16 @@ export const Page = memo(function Page({
           {highlight?.boxes?.map((box, i) => (
             <div key={i} className="mark" style={cssBox(box)} />
           ))}
-          {highlight && !highlight.boxes && highlight.kind !== 'page' && (
-            <div className="targetline" style={{ top: highlight.y * 100 + '%' }} />
-          )}
+          {highlight &&
+            !highlight.boxes &&
+            highlight.kind !== 'page' &&
+            (highlight.kind === 'region' && highlight.regions?.length ? (
+              highlight.regions
+                .filter((part) => part.page === n)
+                .map(({ rect }, i) => <div key={i} className="mark" style={cssBox(rect)} />)
+            ) : (
+              <div className="targetline" style={{ top: highlight.y * 100 + '%' }} />
+            ))}
         </>
       )}
     </div>
@@ -518,7 +530,15 @@ function PdfViewer(props: ViewerProps) {
           w: b.width / r.width,
           h: b.height / r.height,
         }))
-      if (boxes.length) data.at.boxes = boxes.slice(0, 80)
+      if (boxes.length) {
+        data.at.boxes = boxes.slice(0, 80)
+        // The same quoted words can appear at the same height on both sides.
+        const side = selectedColumn(book.sheets[page].rows, boxes[0])
+        if (side) {
+          data.at.x = boxes[0].x
+          data.at.key = loc(data.at) + ':' + side
+        }
+      }
     }
     events.current.select(data)
   }
@@ -596,11 +616,12 @@ function PdfViewer(props: ViewerProps) {
               events.current.select()
             }}
             selected={props.selection?.viewer?.id === viewer ? props.selection.at : undefined}
-            onPick={(at, bounds) =>
+            onPick={(at, bounds, scope) =>
               events.current.select({
                 book,
                 at,
                 quote: regionQuote(book.sheets, at),
+                scope,
                 bounds,
                 viewer: { id: viewer, top: scroll.current!.scrollTop, left: scroll.current!.scrollLeft },
               })
