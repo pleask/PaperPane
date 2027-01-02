@@ -174,6 +174,7 @@ async function read(id) {
   if (html && imported?.empty)
     throw Error('This snapshot only recorded a PDF viewer. Open the attached PDF in PaperLedge.')
   const display = html ? await prepareSnapshot(data, imported) : { bytes: data }
+  ledge.opened(id, contentId)
   return {
     id,
     name: item.name,
@@ -284,6 +285,7 @@ handle('register-file', (f) => {
 })
 handle('recent', () => library.slice(0, 15).map(({ id, name }) => ({ id, name })))
 handle('read', (id) => read(id))
+handle('ledge-status', ledge.status)
 function known(id, contentId) {
   const item = library.find((i) => i.id === id)
   const info = opened.get(id)
