@@ -12,6 +12,7 @@ import { toggleOriginal, useDarkPaper, useSystemDark } from './appearance.ts'
 import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
 import { NoteProvider } from './NoteLayer.tsx'
 import { resolveNoteJump, type LinkedPlace, type NoteTarget, type OpenRequest } from './noteJump.ts'
+import { useLibrary } from './useLibrary.ts'
 import { pageNote, location, type Note } from './notes.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
@@ -764,6 +765,7 @@ function Desk({
     [help, helpMenu] = useState(false),
     [url, external] = useState('')
   const [drawer, draw] = useState<'find' | 'outline'>()
+  const library = useLibrary(book)
   const [trail, setTrail] = useState<Pos[]>([])
   const [sizing, drag] = useState(false)
   const view = useRef<ViewHandle>(null),
