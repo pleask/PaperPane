@@ -93,6 +93,17 @@ let window,
 const watched = new Map()
 const db = path.join(app.getPath('userData'), 'library.json')
 let library = []
+const ledgeHome = smoke
+  ? !app.isPackaged && process.env.PAPERLEDGE_TEST_HOME
+  : path.join(app.getPath('appData'), 'PaperLedge')
+const ledge = require('./ledge.cjs').libraryBridge({
+  home: ledgeHome,
+  get: (id) => library.find((item) => item.id === id),
+  remember,
+  read,
+  testing: smoke,
+  ...(smoke && { open: (file) => send('reading-test-open', file) }),
+})
 try {
   const parsed = JSON.parse(fs.readFileSync(db, 'utf8'))
   if (Array.isArray(parsed))
@@ -135,9 +146,10 @@ async function read(id) {
       notice = 'Couldn’t read the Zotero annotation file.'
     }
     try {
-      const settings = smoke
-        ? path.join(app.getPath('userData'), 'test-settings.json')
-        : path.join(app.getPath('appData'), 'PaperLedge', 'settings.json')
+      const settings =
+        ledgeHome && fs.existsSync(path.join(ledgeHome, 'settings.json'))
+          ? path.join(ledgeHome, 'settings.json')
+          : path.join(app.getPath('userData'), 'test-settings.json')
       const profile = await companion.profile(item.path, identity(), settings)
       const group = await companion.readFolder(item.path, contentId, profile.owner)
       const root = await fsp.realpath(path.dirname(item.path))
@@ -581,6 +593,8 @@ function create() {
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 19, y: 22 } } : {}),
     webPreferences: {
+      // Hidden integration windows need the same rendering cadence as a visible reader.
+      backgroundThrottling: !smoke,
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: managed ? ['--paperpane-account'] : [],
       sandbox: true,
