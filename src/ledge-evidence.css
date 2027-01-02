@@ -1,0 +1,71 @@
+.ledge-evidence {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 48%;
+  background: var(--paper);
+  border-bottom: var(--edge);
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.ledge-evidence > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--pale);
+  color: var(--plum);
+}
+.ledge-evidence > header button:first-child {
+  justify-content: flex-start;
+  flex: 1;
+  padding: 7px 4px;
+  font-weight: 600;
+}
+.ledge-passages {
+  padding: 13px 18px 16px;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.ledge-passages h2 {
+  font-size: 19px;
+  line-height: 1.15;
+  letter-spacing: -0.3px;
+}
+.ledge-source {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 13px 0 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--dim);
+}
+.ledge-source button,
+.ledge-source span {
+  flex: none;
+  padding: 4px 5px;
+}
+.ledge-source button {
+  gap: 3px;
+  color: var(--plum);
+  font-weight: 600;
+}
+.ledge-passages blockquote {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--elvet-input-line);
+  line-height: 1.55;
+}
+.ledge-passages blockquote:first-of-type {
+  border-color: var(--plum);
+}
+.ledge-passages small {
+  display: block;
+  color: var(--dim);
+  margin-top: 6px;
+  line-height: 1.4;
+}

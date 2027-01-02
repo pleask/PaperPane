@@ -12,6 +12,7 @@ import { toggleOriginal, useDarkPaper, useSystemDark } from './appearance.ts'
 import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
 import { NoteProvider } from './NoteLayer.tsx'
 import { resolveNoteJump, type LinkedPlace, type NoteTarget, type OpenRequest } from './noteJump.ts'
+import { LedgeEvidence, type EvidenceLink } from './LedgeEvidence.tsx'
 import { pageNote, location, type Note } from './notes.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
@@ -720,6 +721,7 @@ function Desk({
     if (focusRequest) questionField.current?.focus({ preventScroll: true })
   }, [focusRequest])
   const [questionContext, setQuestionContext] = useState<Selected>()
+  const [linkedEvidence, setLinkedEvidence] = useState<EvidenceLink>()
   const [suggest, setSuggest] = useState(() => stored('suggestReferences', false))
   const [dismissed, dismiss] = useState(new Set<string>())
   function toggleSuggestions() {
@@ -897,6 +899,10 @@ function Desk({
     document.getElementById('page-input')?.blur()
     if ('sha256' in visit) {
       const { to, notice } = resolveNoteJump(book, visit)
+      if (visit.passage?.question && book.contentId === visit.sha256 && (to || book.web)) {
+        setLinkedEvidence({ passage: visit.passage, to, notice })
+        focusSidebar()
+      } else setLinkedEvidence(undefined)
       if (!to && visit.passage) mark(undefined)
       if (to) {
         draw(undefined)
@@ -1471,6 +1477,17 @@ function Desk({
             </div>
           )}
           <aside className="rail" aria-label="Alongside" data-writing={!!nb.panel} hidden={!show}>
+            {linkedEvidence && (!nb.panel || (nb.panel.mode === 'edit' && !nb.expanded)) && (
+              <LedgeEvidence
+                link={linkedEvidence}
+                snapshot={book.snapshot}
+                jump={mainJump}
+                close={() => {
+                  if (marker === linkedEvidence.to) mark(undefined)
+                  setLinkedEvidence(undefined)
+                }}
+              />
+            )}
             {show && (
               <div
                 className="railcontent"

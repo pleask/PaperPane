@@ -77,6 +77,12 @@ When you pause scrolling, up to three references mentioned in the visible text a
 
 PaperPane uses the PDF’s links, captions and numbered references on your device. It skips destinations already in view. Scans, ambiguous numbering and unusual layouts can leave gaps. Suggestions work offline without ChatGPT. A preview becomes part of the saved sidebar and its context for Ask when you pin it. Ask can still find the same material in the main paper.
 
+## Follow an answer from PaperLedge
+
+Click a numbered passage in an answer in PaperLedge to read its source with the question beside it. From **Compare passages**, the other excerpt stays visible too. A unique text match gets a highlight. If the quotation is ambiguous, check the original page. These links do not submit a new question or save your question in the document.
+
+Build the same branch of both apps in sibling folders named PaperPane and PaperLedge. Run `npm run test:evidence` from PaperLedge to try this with local sample papers and a simulated answer.
+
 ## Saved webpages and folder notes
 
 Double-click an archived webpage in PaperLedge or open the saved HTML file in PaperPane with **⌘O**. In PaperPane 0.8 and later, the article flows continuously and wraps to the width of the window. The zoom controls change the text size. Use **Contents** to jump to a heading, click a footnote link to follow it or Shift-click to read it alongside. You can search, select text, keep excerpts in the sidebar and use Ask. Embedded images stay available offline. Site scripts, videos, forms and remote resources are disabled. The layout may differ from the live site. Use **Source** in PaperLedge to return to it.
