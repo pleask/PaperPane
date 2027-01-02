@@ -149,3 +149,29 @@
 .selection .selection-content .clip-dialog button {
   color: white;
 }
+.selection-scope {
+  display: flex;
+  padding: 5px 6px;
+  gap: 5px;
+  background: var(--elvet-action-bar);
+  border-bottom: 1px solid #ffffff36;
+}
+.selection-popover[data-side='above'] .selection-scope {
+  border-top: 1px solid #ffffff36;
+  border-bottom: 0;
+}
+.selection .selection-scope button {
+  flex: 1;
+  padding: 6px;
+  gap: 5px;
+  font-size: 11.5px;
+}
+.selection .selection-scope button[aria-pressed='true'],
+.selection .selection-scope button[aria-pressed='true']:hover:not(:disabled) {
+  color: var(--elvet-action-bar);
+  background: white;
+  font-weight: 610;
+}
+.selection-scope button:focus-visible {
+  outline-color: #e4c7a5;
+}

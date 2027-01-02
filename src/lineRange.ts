@@ -1,3 +1,4 @@
+import { columnBands } from './columns.ts'
 import { clamp, type Place, type Row } from './core.ts'
 
 type Band = { top: number; bottom: number }
@@ -77,9 +78,8 @@ function nearest(y: number, lines: Line[]) {
   return lo
 }
 
-// Two-column papers often have slightly staggered baselines. Snap to the
-// column next to the selected margin but still preserve the full PDF width.
-// Where that column is blank, let the opposite column supply the snap point.
+// Snap to the column next to the selected margin on staggered baselines.
+// Where it is blank, allow the opposite side to supply a full-width target.
 function marginRows(rows: Row[], side: Side) {
   let left = 0,
     right = 0
@@ -89,8 +89,13 @@ function marginRows(rows: Row[], side: Side) {
     if (r.x < 0.22 && r.x + r.w < 0.53) left++
     if (r.x > 0.47 && r.x < 0.64 && r.x + r.w > 0.74) right++
   }
-  if (Math.min(left, right) < 3) return printable
-  const same = (r: Row) => (side === 'left' ? r.x < 0.49 : r.x + r.w > 0.51)
+  const bands = columnBands(rows)
+  if (!bands.length && Math.min(left, right) < 3) return printable
+  const same = (r: Row) => {
+    const y = r.y + r.h / 2
+    const gutter = bands.find((b) => b.top <= y && y <= b.bottom)?.gutter
+    return side === 'left' ? r.x < (gutter ?? 0.49) : r.x + r.w > (gutter ?? 0.51)
+  }
   const lines = textBands(printable.filter(same))
   if (!lines.length) return printable
   return printable.filter((r) => {
@@ -189,4 +194,40 @@ export function regionBetween(a: Edge, b: Edge): Place | undefined {
     y: first.rect.y,
     regions,
   }
+}
+
+// Retain the original strip as an explicit alternative. Don't cut across a
+// page boundary, a full-width float or a selection made in empty space.
+export function marginRegions(a: Edge, b: Edge, rows: Row[], side: Side) {
+  const full = regionBetween(a, b)
+  const rect = full?.regions?.[0]?.rect
+  if (!full || !rect || a.page !== b.page || !a.line || !b.line) return { full }
+  const band = columnBands(rows).find(
+    ({ top, bottom }) => Math.min(a.centre, b.centre) >= top && Math.max(a.centre, b.centre) <= bottom,
+  )
+  if (!band) return { full }
+  const { gutter } = band
+  const x = side === 'left' ? 0 : gutter
+  const w = side === 'left' ? gutter : 1 - gutter
+  // The opposite side sometimes supplies a snap in a blank margin. Never
+  // turn that into an empty selection or silently clip a spanning row.
+  let start = false,
+    end = false
+  for (const r of rows) {
+    const y = r.y + r.h / 2
+    if (y < rect.y || y >= rect.y + rect.h) continue
+    if (r.x < gutter && r.x + r.w > gutter) return { full }
+    if (r.x < x || r.x + r.w > x + w || !/\p{L}/u.test(r.text)) continue
+    if (y >= a.top && y <= a.bottom) start = true
+    if (y >= b.top && y <= b.bottom) end = true
+  }
+  if (!start || !end) return { full }
+  const column: Place = {
+    ...full,
+    x,
+    label: full.label + (side === 'left' ? ' · Left column' : ' · Right column'),
+    key: full.key + ':' + side,
+    regions: [{ page: full.page, rect: { ...rect, x, w } }],
+  }
+  return { full, column }
 }

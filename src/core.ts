@@ -111,7 +111,7 @@ export function joinText(rows: Row[]) {
   )
 }
 // Consecutive words in one column stay together. Never join across a gutter.
-export function makeRows(items: Row[]) {
+export function makeRows(items: Row[], gapLimit = 0.036) {
   const rows: Row[] = []
   for (const word of items) {
     if (!word.text.trim() || word.w <= 0) continue
@@ -121,7 +121,7 @@ export function makeRows(items: Row[]) {
       last &&
       Math.abs(last.y + last.h - word.y - word.h) < 0.4 * Math.max(last.h, word.h) &&
       gap >= -0.01 &&
-      gap < 0.036
+      gap < gapLimit
     ) {
       last.text += (gap > 0.001 ? ' ' : '') + word.text.trim()
       last.w = Math.max(last.w, word.x + word.w - last.x)
