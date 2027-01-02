@@ -9,7 +9,7 @@ const companion = require('./companion.cjs')
 const { takeLocation } = require('./note-location.cjs')
 const { documents, supported } = require('./launch.cjs')
 const { prepareSnapshot } = require('./snapshot.cjs')
-const { planResearch, answerResearch } = require('./research.cjs')
+const { planResearch, answerResearch, checkCitation } = require('./research.cjs')
 const researchers = new Map()
 const { createReader } = require('./terra-session.cjs')
 const { modelPreference, modelInfo } = require('./models.cjs')
@@ -527,6 +527,7 @@ handle('external', async (value) => {
 for (const [channel, handler] of [
   ['plan-research', planResearch],
   ['answer-research', answerResearch],
+  ['check-citation', checkCitation],
 ]) {
   handle(channel, async (data, token, model) => {
     requireAccount()

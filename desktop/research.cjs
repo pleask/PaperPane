@@ -476,7 +476,61 @@ async function answerResearch(payload, signal, run = codexJson, preview) {
   })
   return readAnswer(raw, data.evidence)
 }
-module.exports = { planResearch, answerResearch, readPlan, readAnswer }
+// The model can select a sentence and describe its relationship to the claim.
+// All quotes, page numbers and highlight geometry stay in the renderer.
+async function checkCitation(payload, signal, run = codexJson) {
+  const claim = text(payload?.claim, 1200, true)
+  const reference = text(payload?.reference ?? '', 100)
+  const passages = list(payload?.passages, 12).map((parts, index) => {
+    const sentences = list(parts, 32).map((part, i) => ({
+      sentence: i + 1,
+      text: text(part, 1000, true),
+    }))
+    if (!sentences.length || sentences.reduce((n, s) => n + s.text.length, 0) > 1000)
+      throw Error('Invalid citation excerpt.')
+    return { passage: index + 1, sentences }
+  })
+  if (!passages.length) throw Error('No citation excerpts to check.')
+  const relation = ['supports', 'qualifies', 'conflicts', 'inconclusive']
+  const raw = await run({
+    signal,
+    purpose: 'check a citation',
+    timeoutMs: 20000,
+    schema: object({
+      matches: array(
+        object({
+          passage: { type: 'integer' },
+          sentence: { type: 'integer' },
+          relation: { type: 'string', enum: relation },
+        }),
+      ),
+    }),
+    prompt:
+      safety +
+      'Compare the claim in the citing paper with excerpts from ONE cited paper. If several works are cited together, assess only the supplied reference and the clause attributed to it. ' +
+      'Return up to four directly relevant sentences, strongest first. Use the supplied passage and sentence numbers. Read each sentence in paragraph context. ' +
+      'Use supports only for direct evidence for the specific assertion. Check negation, population, quantities, units, uncertainty, causality and conditions. Use qualifies for narrower findings or material caveats. Use conflicts for direct counterevidence. Include qualifications and conflicts even when another sentence supports the claim. ' +
+      'Shared words, a citation of someone else, a hypothesis or a methods description alone do not establish a result. Use inconclusive when a relevant sentence leaves the claim unresolved. If nothing bears directly on it, return an empty matches array. Do not infer absence from incomplete excerpts. No explanations or quotations.\n' +
+      JSON.stringify({ claim, reference, passages }),
+  })
+  const seen = new Set()
+  return list(raw?.matches, 4).map((match) => {
+    const { passage, sentence, relation: label } = match ?? {}
+    const id = passage + '/' + sentence
+    if (
+      !Number.isSafeInteger(passage) ||
+      !Number.isSafeInteger(sentence) ||
+      !passages[passage - 1]?.sentences[sentence - 1] ||
+      !relation.includes(label) ||
+      seen.has(id)
+    )
+      throw Error('Invalid citation evidence selection.')
+    seen.add(id)
+    return { passage, sentence, relation: label }
+  })
+}
+
+module.exports = { planResearch, answerResearch, readPlan, readAnswer, checkCitation }
 
 // The explanation schema puts supporting IDs first. Show only its public
 // answer string, after the IDs are known to belong to this request. If the

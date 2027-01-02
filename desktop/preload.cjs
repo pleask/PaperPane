@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('paperPane', {
   external: call('external'),
   planResearch: call('plan-research'),
   answerResearch: call('answer-research'),
+  checkCitation: call('check-citation'),
   prepareReader: call('prepare-reader'),
   cancelResearch: call('cancel-research'),
   onExplanationText: subscribe('explanation-text'),

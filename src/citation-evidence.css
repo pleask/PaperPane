@@ -1,0 +1,108 @@
+.citation-evidence {
+  flex: none;
+  border-top: var(--edge);
+  padding: 3px 14px;
+  color: var(--dim);
+  font-size: 11px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  line-height: 1.4;
+}
+
+.citation-evidence.expanded {
+  display: block;
+  padding: 5px 16px 10px;
+  max-height: min(52%, 310px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+
+.citation-evidence .evidence-find,
+.citation-evidence .evidence-action {
+  padding: 6px;
+  font-size: 12px;
+  color: var(--plum);
+  font-weight: 580;
+}
+
+.citation-evidence .evidence-action {
+  padding: 6px 10px;
+  background: var(--pale);
+  margin: 4px 0;
+  flex: none;
+}
+
+.citation-evidence textarea {
+  width: 100%;
+  min-height: 65px;
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+  background: var(--writing-surface);
+  border: var(--edge);
+  border-radius: 6px;
+  padding: 7px;
+  color: var(--ink);
+}
+
+.citation-evidence .evidence-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.citation-evidence .evidence-send {
+  gap: 10px;
+}
+.citation-evidence .evidence-page {
+  padding: 4px 6px;
+  color: var(--plum);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.citation-evidence .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.citation-evidence .evidence-claim,
+.citation-evidence .evidence-result p {
+  margin: 2px 0 7px;
+  max-height: 5.2em;
+  overflow: auto;
+  font: 450 15px/1.26 var(--serif);
+  color: var(--ink);
+  user-select: text;
+}
+
+.citation-evidence p {
+  margin: 4px 0;
+}
+
+.citation-evidence .evidence-result {
+  background: var(--wash);
+  border-radius: 8px;
+  padding: 4px 9px 2px;
+  margin: 6px 0;
+}
+.citation-evidence .evidence-result strong {
+  color: var(--plum);
+}
+.citation-evidence .evidence-result [data-relation='conflicts'] {
+  color: var(--elvet-warning);
+}
+.citation-evidence label {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  cursor: pointer;
+  margin-top: 5px;
+}
+.citation-evidence input {
+  margin: 1px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--plum);
+}

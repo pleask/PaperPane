@@ -9,7 +9,7 @@ export type NoteTarget = {
   annotation?: { kind: 'zotero'; key: string } | { kind: 'folder'; owner: string; key: string }
 }
 export type OpenRequest = string | { id: string; target: NoteTarget }
-export type LinkedPlace = Place & { noteId?: string }
+export type LinkedPlace = Place & { noteId?: string; evidenceQuote?: string }
 
 // A link identifies an annotation, never a rectangle supplied by another app.
 // Web annotations follow their selector or quote, even for older links

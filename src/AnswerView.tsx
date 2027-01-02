@@ -140,7 +140,7 @@ function Evidence({
                   hover={reader.hover}
                   follow={(link) => {
                     if (link.url) reader.external(link.url)
-                    else if (link.to) pick(book, link.to, link.excerpt)
+                    else if (link.to) pick(book, link.to, link.excerpt, link)
                   }}
                 />
               ) : (

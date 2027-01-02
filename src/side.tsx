@@ -24,12 +24,15 @@ import { ClipView } from './ClipView.tsx'
 import { clipLabel } from './clips.ts'
 import { describe, isClip, type Card } from './stack.ts'
 import { CitationStatus } from './Citation.tsx'
+import { CitationEvidence, type EvidenceContext } from './CitationEvidence.tsx'
+import type { LinkedPlace } from './noteJump.ts'
 
-export type Pick = (book: Paper, to: Place, excerpt?: string) => void
+export type Pick = (book: Paper, to: Place, excerpt?: string, link?: Jump) => void
 
 export function CardView({
   card,
   book,
+  evidence,
   highlights,
   version,
   record,
@@ -49,6 +52,7 @@ export function CardView({
   stop,
 }: {
   card: Card
+  evidence?: EvidenceContext
   highlights?: Map<number, Jump[]>
   book: Paper
   version: number
@@ -85,6 +89,19 @@ export function CardView({
     record(current.current)
   }
   const pdf = useRef<ViewHandle>(null)
+  const [temporary, setTemporary] = useState<LinkedPlace>()
+  function previewEvidence(to?: LinkedPlace) {
+    setTemporary(to)
+    if (!to) return
+    const at = {
+      page: to.page,
+      y: Math.max(0, to.y - 0.055),
+      x: to.x == null ? undefined : Math.max(0, to.x - 0.05),
+    }
+    update({ at, text: false })
+    setReading(false)
+    pdf.current?.jump(at)
+  }
   function capturePosition() {
     const at = pdf.current?.current()
     if (!at) return
@@ -265,6 +282,16 @@ export function CardView({
                   />
                 </span>
               </div>
+              {evidence && card.citation && !book.web && (
+                <CitationEvidence
+                  key={[evidence.click?.id, book.stamp, book.contentId].join(':')}
+                  {...evidence}
+                  book={book}
+                  reference={card.citation.ref.label}
+                  excerpt={card.excerpt}
+                  preview={previewEvidence}
+                />
+              )}
               {reading && !bounded ? (
                 <TextView
                   book={book}
@@ -304,7 +331,7 @@ export function CardView({
                     zoom(v)
                     update({ zoom: v })
                   }}
-                  highlight={to}
+                  highlight={temporary ?? to}
                   onPos={(at) => {
                     update({ at, zoom: z })
                     page(at.page)
@@ -313,7 +340,7 @@ export function CardView({
                   selection={selection}
                   follow={(l) => {
                     if (l.url) external(l.url)
-                    else if (l.to) pick(book, l.to, l.excerpt)
+                    else if (l.to) pick(book, l.to, l.excerpt, l)
                   }}
                   hover={hover}
                 />

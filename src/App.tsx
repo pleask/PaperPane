@@ -54,6 +54,7 @@ import {
 import { load, save, stored, fromFile, native, mod, shiftMod, explain, type Recent } from './platform.ts'
 import { Drawer, Help, Icon, Pages, Zoom } from './widgets.tsx'
 import { Peek, Viewer, type Anchor, type Hover, type ViewHandle, type Selected } from './Viewer.tsx'
+import { automaticCitationModel, setAutomaticCitationModel } from './CitationEvidence.tsx'
 import { CardView, External, type Pick } from './side.tsx'
 
 import { useStack } from './useStack.ts'
@@ -732,6 +733,10 @@ function Desk({
   const [lookUpTerms, setLookUpTerms] = useState(() => stored('lookUpTerms', true))
   const [lookUpWeb, setLookUpWeb] = useState(() => stored('lookUpWeb', true))
   const connected = account.status === 'signedIn'
+  useEffect(() => {
+    // A citation may still be downloading when the reader leaves this tab.
+    if (!connected || !show || !visible) stack.disarmChecks()
+  }, [connected, show, visible])
   const [accountPanel, showAccount] = useState<'account' | 'ask' | 'explain'>()
   const lastStatus = useRef(account.status)
   const explanation = useExplanation(
@@ -861,9 +866,9 @@ function Desk({
     toggle(true)
     window.getSelection()?.removeAllRanges()
   }
-  const pick: Pick = (p, t, q = '') => {
+  const pick: Pick = (p, t, q = '', link) => {
     focusSidebar()
-    stack.add(p, t, q)
+    stack.add(p, t, q, link, connected && t.kind === 'citation' ? automaticCitationModel() : undefined)
   }
   const jumpNumber = useRef(0)
   function mainJump(to: LinkedPlace, savePoint = true) {
@@ -1062,6 +1067,7 @@ function Desk({
         key={c.uid + ':' + c.id}
         card={current(c)}
         book={b}
+        evidence={c.citation ? { click: stack.clickFor(c), indexed, visible, connected } : undefined}
         highlights={highlights.get(b.id)}
         {...{ version, pick, hover, external, select, selection }}
         record={preview?.record ?? record}
@@ -1210,6 +1216,17 @@ function Desk({
                     </button>
                   )}
                   <ModelPicker menu tell={tell} />
+                  {automaticCitationModel() && (
+                    <button
+                      onClick={() => {
+                        setAutomaticCitationModel()
+                        documentMenu(false)
+                      }}
+                    >
+                      <BookOpen />
+                      <span>Turn off automatic citation checks</span>
+                    </button>
+                  )}
                   <button
                     role="menuitemcheckbox"
                     aria-checked={auto}
@@ -1376,7 +1393,7 @@ function Desk({
                 else if (jump.to) {
                   if (m) mainJump(jump.to)
                   else {
-                    pick(book, jump.to, jump.excerpt)
+                    pick(book, jump.to, jump.excerpt, jump)
                   }
                 }
               }}

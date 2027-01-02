@@ -1,4 +1,5 @@
 import type { PlanInput, Plan, AnswerInput, Answer, AuthorLookup, WebSource } from './researchTypes.ts'
+import type { CitationCheck, CitationMatch } from './claimEvidence.ts'
 import type { FolderNotes } from './folderNotes.ts'
 import type { Source } from './paper.ts'
 import type { OpenRequest } from './noteJump.ts'
@@ -59,6 +60,7 @@ interface Bridge {
   clear: (ids?: string[]) => Promise<void>
   planResearch: (request: PlanInput, token: string, modelId?: string) => Promise<Plan>
   answerResearch: (request: AnswerInput, token: string, modelId?: string) => Promise<Answer>
+  checkCitation?: (request: CitationCheck, token: string, modelId: string) => Promise<CitationMatch[]>
   onExplanationText?: (fn: (event: { token: string; text: string }) => void) => () => void
   prepareReader?: () => Promise<void>
   cancelResearch: (token: string) => Promise<void>

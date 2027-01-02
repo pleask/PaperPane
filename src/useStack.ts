@@ -1,7 +1,8 @@
 import { sectionDestination } from './sections.ts'
 import { followReply } from './replyScroll.ts'
 import { useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react'
-import { pagePlace, type Place } from './core.ts'
+import { citationClaim, type CitationClick } from './claimEvidence.ts'
+import { pagePlace, type Jump, type Place } from './core.ts'
 import type { Paper, Source } from './paper.ts'
 import { resolveCitation } from './resolveCitation.ts'
 import type { Research, AskInput } from './researchTypes.ts'
@@ -24,6 +25,9 @@ export function useStack(
   const rows = useRef(initial)
   const snapshots = useRef(new Map<string, Card>())
   const questions = useRef(new Map<string, AbortController>())
+  // A sidebar card follows a paper. A claim belongs to one particular click.
+  // Never replay automatic checks when restoring saved cards or sessions.
+  const clicks = useRef(new Map<string, CitationClick>())
   const tasks = useRef(new Map<string, string>())
   const rail = useRef<HTMLDivElement>(null)
   const citationFile = useRef<HTMLInputElement>(null)
@@ -88,13 +92,22 @@ export function useStack(
   const remove = (card: Card) => {
     cancel(card.uid)
     snapshots.current.delete(card.uid)
+    clicks.current.delete(card.uid)
     if (attachment.current?.uid === card.uid) attachment.current = undefined
     update((items) => items.filter((item) => item.uid !== card.uid))
   }
   const edit = (uid: string, fn: (c: Card) => Card) =>
     update((items) => items.map((c) => (c.uid === uid ? fn(c) : c)))
-  const fold = (card: Card) => edit(card.uid, (c) => ({ ...current(c), fold: !c.fold }))
+  function disarm(uid: string) {
+    const click = clicks.current.get(uid)
+    if (click?.automatic) clicks.current.set(uid, { ...click, automatic: undefined })
+  }
+  const fold = (card: Card) => {
+    disarm(card.uid)
+    edit(card.uid, (c) => ({ ...current(c), fold: !c.fold }))
+  }
   const stop = (card: Card) => {
+    disarm(card.uid)
     cancel(card.uid)
     edit(card.uid, (c) =>
       c.study
@@ -112,6 +125,12 @@ export function useStack(
     const { book: from, to, excerpt } = request
     const { file } = options
     const uid = card.uid
+    if (file) {
+      // Choosing an attachment is not permission to send its contents.
+      const click = clicks.current.get(uid) ?? { claim: excerpt.slice(0, 1200), grouped: false }
+      clicks.current.set(uid, { ...click, id: crypto.randomUUID(), automatic: undefined })
+      edit(uid, current)
+    }
     cancel(uid)
     const token = crypto.randomUUID()
     tasks.current.set(uid, token)
@@ -152,6 +171,7 @@ export function useStack(
       }))
     } catch (e) {
       if (active()) {
+        disarm(uid)
         if (file && !card.lookup) tell(explain(e))
         else
           edit(uid, (c) => ({
@@ -229,7 +249,7 @@ export function useStack(
         if (active()) questions.current.delete(uid)
       })
   }
-  function add(p: Paper, t: Place, q = '') {
+  function add(p: Paper, t: Place, q = '', link?: Jump, automatic?: string) {
     if (p.ready && (t.kind === 'section' || t.kind === 'appendix')) t = sectionDestination(p, t)
     const fresh = stamp(p, t, q, p.web ? t.y : Math.max(0, t.y - 0.022))
     const request = { book: p, to: t, excerpt: q }
@@ -242,7 +262,9 @@ export function useStack(
     // Following an explicit link reopens it. Pinning a suggestion directly
     // keeps the fold state the reader was looking at.
     const card = existing ? { ...current(existing), fold: false } : fresh
-    if (existing?.citation && q) {
+    if (card.citation) {
+      if (link) clicks.current.set(card.uid, citationClaim(p, link, automatic))
+      else clicks.current.delete(card.uid)
       card.excerpt = q
       if (card.lookup) card.lookup = { ...card.lookup, request }
     }
@@ -298,6 +320,8 @@ export function useStack(
     top,
     attach,
     fetchCitation,
+    clickFor: (card: Card) => clicks.current.get(card.uid),
+    disarmChecks: () => clicks.current.forEach((_, uid) => disarm(uid)),
     origin,
     citationFile,
     accept,
