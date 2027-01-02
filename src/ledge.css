@@ -1,0 +1,47 @@
+.citation-library {
+  flex: none;
+  padding: 0 12px 6px;
+}
+.citation-library button,
+button.related-library {
+  color: var(--plum);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 550;
+  padding: 4px 6px;
+  overflow-wrap: anywhere;
+}
+button.related-library {
+  flex: none;
+  padding: 8px 14px;
+  border-bottom: var(--edge);
+  border-radius: 0;
+}
+.library-results button {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-weight: 550;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  padding: 10px;
+}
+.library-results button svg {
+  flex: none;
+}
+.library-results button small {
+  display: block;
+  color: var(--dim);
+  margin-top: 3px;
+  font-weight: 450;
+}
+.library-results button + button {
+  border-top: var(--edge);
+}

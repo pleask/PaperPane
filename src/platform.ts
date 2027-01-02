@@ -5,7 +5,16 @@ import type { OpenRequest } from './noteJump.ts'
 export type LookupUpdate = { message: string; received?: number; total?: number }
 export type IndexLimit = { service: 'OpenAlex' | 'arXiv'; retryAt: number }
 export type Recent = { id: string; name: string }
+export type LibraryIdentity = {
+  title?: string
+  doi?: string
+  url?: string
+  arxiv?: string
+  author?: string
+  year?: number
+}
 export type LibraryStatus = { available: boolean; connected: boolean; library?: string }
+export type LibraryMatch = { id: string; title: string; library: string; reason: string }
 export type AccountState = {
   status: 'checking' | 'signedOut' | 'pending' | 'signedIn' | 'signingOut'
   error?: string
@@ -13,6 +22,21 @@ export type AccountState = {
 interface Bridge {
   ledge?: {
     status: (id: string) => Promise<LibraryStatus | undefined>
+    resolve: (
+      hint: LibraryIdentity,
+      from: string,
+      noteIds?: string[],
+    ) => Promise<{ source: Source; byTitle: boolean } | undefined>
+    send: (
+      id: string,
+      payload: LibraryIdentity & {
+        mode: 'reading' | 'save'
+        sha256: string
+        source?: { id: string; title: string; quote: string; page?: number; sha256?: string }
+      },
+    ) => Promise<'reading' | 'save'>
+    related: (id: string, title: string, citations: LibraryIdentity[]) => Promise<LibraryMatch[]>
+    open: (id: string) => Promise<Recent>
   }
   model?: {
     get: () => Promise<string>

@@ -144,6 +144,16 @@ Each question uses the sidebar as it was when you sent it. Folded items still co
 
 A quotation opens at the relevant lines in the original PDF, with a little surrounding text. Drag its scrollbar to read further or select words to ask a follow-up. Click the section name to read the section, the page number to open the whole PDF or **Keep passage** to save the excerpt separately. **Show text** gives you a plain-text copy. If the original PDF is unavailable, PaperPane keeps the extracted text.
 
+## Papers in your library
+
+Open each connected library once in PaperLedge and enable **Settings → PaperPane library links**. The matching catalogue is private to this computer.
+
+- **Follow a citation.** PaperPane checks your chosen PDF first, then looks for a strong match in a connected library before trying other copies or a publisher. Library matches use the first PDF on a record. The original paper stays in view. With duplicate identifiers, the current library and a uniquely annotated copy can help choose the right PDF.
+- **Save an article.** Choose **Save to PaperLedge…** below the sidebar title. Review the library and reference details before saving. PaperLedge stores the source paper and available citing sentence locally. **In PaperLedge** takes an existing reference to its Reading tab. The main PDF’s title menu also offers saving or opening its reading details.
+- **See related papers.** Choose **Related papers in PaperLedge…** in the title menu. If **Suggest references** is on, a shortcut appears above the sidebar when matches are available. Each suggestion names a citation, shared tag or title words.
+
+Automatic assistant searches do not consult the catalogue. When you ask a question, relevant excerpts of papers already open in your sidebar can be sent with it.
+
 ## Opening cited papers
 
 Hover over **Vaswani et al. (2017)** in the guide to preview _Attention Is All You Need_. The preview highlights the title and shows the authors, publication details and identifiers when available. Press **Esc** to close the preview or click the citation to open the cited PDF.

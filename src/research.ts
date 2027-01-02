@@ -484,6 +484,8 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
               indexed: ctx.indexed,
               obtain: ctx.obtain,
               signal: sourceSignal,
+              // Only deliberate reference clicks consult connected libraries.
+              library: false,
               modelId,
               arxivHint: arxivHints.get(t.id),
               onStatus: base.explain

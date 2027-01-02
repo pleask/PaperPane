@@ -385,3 +385,73 @@ test('a suggested preprint for a title-only citation needs a matching printed he
     assert.equal(saved.get('source:reader:cite.vaswani2017attention'), JSON.stringify(found.id))
   }
 })
+
+test('a clicked reference uses PaperLedge before a cached download, without sending the citing sentence', async (t) => {
+  const { request, options, target, calls } = fixture()
+  const key = 'source:' + request.book.id + ':' + request.to.key
+  saved.set(key, JSON.stringify('cached'))
+  options.books.set('cached', { ...target, id: 'cached' })
+  const hit = { ...target, id: 'annotated' }
+  options.books.set(hit.id, hit)
+  const { annotatedSources } = await import('../src/noteStore.ts')
+  const note = { source: hit.id, context: 'another-paper', text: 'My private comment' }
+  options.annotatedSources = () =>
+    annotatedSources([note, note, { ...note, source: 'trashed', deleted: 1 }])
+  saved.set('noteVersions', JSON.stringify({ 'another-paper': 'read', trashed: 'removed' }))
+  const queries = []
+  bridge.ledge = {
+    resolve: async (...args) => {
+      queries.push(args)
+      return { source: hit, byTitle: false }
+    },
+  }
+  t.after(() => {
+    delete bridge.ledge
+  })
+  assert.equal((await resolveCitation(request, options)).id, hit.id)
+  assert.equal(queries.length, 1)
+  assert.equal(queries[0][1], request.book.id)
+  assert.deepEqual(queries[0][2], [hit.id])
+  assert.ok(!JSON.stringify(queries).includes(note.text))
+  assert.ok(!JSON.stringify(queries).includes(request.excerpt))
+  assert.equal(calls.length, 0)
+  assert.equal((await resolveCitation(request, { ...options, library: false })).id, 'cached')
+  assert.equal(queries.length, 1)
+})
+
+test('an explicit replacement wins over a library match across repeat opens', async (t) => {
+  const { request, options, target } = fixture()
+  let invoked = false
+  bridge.ledge = {
+    resolve: async () => {
+      invoked = true
+    },
+  }
+  t.after(() => {
+    delete bridge.ledge
+  })
+  await resolveCitation(request, { ...options, file: Promise.resolve(source) })
+  options.books.set(target.id, target)
+  assert.equal((await resolveCitation(request, options)).id, target.id)
+  assert.equal(invoked, false)
+})
+
+test('a title-only catalogue match with a different PDF heading cannot block a verified publisher copy', async (t) => {
+  const { request, options, target, calls } = fixture()
+  bridge.ledge = { resolve: async () => ({ source: { id: 'wrong' }, byTitle: true }) }
+  options.books.set('wrong', {
+    ...target,
+    id: 'wrong',
+    title: 'Wrong title',
+    sheets: [{ rows: [row('Unrelated paper')] }],
+  })
+  bridge.publication = async () => {
+    calls.push(['publication'])
+    return source
+  }
+  t.after(() => {
+    delete bridge.ledge
+  })
+  assert.equal((await resolveCitation(request, options)).id, source.id)
+  assert.equal(calls[0][0], 'publication')
+})

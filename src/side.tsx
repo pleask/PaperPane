@@ -23,12 +23,15 @@ import type { Paper } from './paper.ts'
 import { ClipView } from './ClipView.tsx'
 import { clipLabel } from './clips.ts'
 import { describe, isClip, type Card } from './stack.ts'
-import { CitationStatus } from './Citation.tsx'
+import { CitationStatus, type CitationRequest } from './Citation.tsx'
+import { CitationLibrary } from './Ledge.tsx'
 
 export type Pick = (book: Paper, to: Place, excerpt?: string) => void
 
 export function CardView({
   card,
+  origin,
+  tell,
   book,
   highlights,
   version,
@@ -49,6 +52,8 @@ export function CardView({
   stop,
 }: {
   card: Card
+  origin?: CitationRequest
+  tell: (message: string) => void
   highlights?: Map<number, Jump[]>
   book: Paper
   version: number
@@ -265,6 +270,7 @@ export function CardView({
                   />
                 </span>
               </div>
+              {!book.web && card.citation && <CitationLibrary {...{ book, origin, tell }} />}
               {reading && !bounded ? (
                 <TextView
                   book={book}

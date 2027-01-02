@@ -22,7 +22,14 @@ const web = join(article, 'snapshot.html')
 const original = await readFile('public/guide.pdf')
 const snapshot =
   '<title>Saved article</title><article><h1>Saved article</h1><p>Sample text</p></article>'
-const env = { HOME: home, TMPDIR: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin', TEST_READER: pane }
+const env = {
+  HOME: home,
+  TMPDIR: home,
+  LANG: 'C.UTF-8',
+  PATH: '/usr/bin:/bin',
+  TEST_READER: pane,
+  TEST_LEDGE: ledge,
+}
 for (const key of ['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR'])
   if (process.env[key]) env[key] = process.env[key]
 const args = ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']
@@ -42,6 +49,9 @@ try {
   const bin = join(home, '.local/bin')
   await mkdir(bin, { recursive: true })
   await writeFile(join(bin, 'paperpane'), '#!/bin/sh\nexec "$TEST_READER" ' + sandbox + ' -- "$@"\n', {
+    mode: 0o700,
+  })
+  await writeFile(join(bin, 'paperledge'), '#!/bin/sh\nexec "$TEST_LEDGE" ' + sandbox + ' -- "$@"\n', {
     mode: 0o700,
   })
   const page = await reader.firstWindow()
@@ -75,6 +85,13 @@ try {
   await page.locator('.mainview .page[data-ready=true]').first().waitFor()
   await page.locator('.suggestions [data-kind=figure] canvas').waitFor()
   assert.equal(await page.locator('.railcontent > .stack-item').count(), 0)
+  // Exercise the installed binaries in both directions. No mocked launch
+  // events or test-mode profile overrides are involved in this round trip.
+  await page.locator('.titlebutton').click()
+  await page.getByRole('button', { name: 'Reading in PaperLedge' }).click()
+  await shelf.locator('.reading h2').filter({ hasText: 'Pair test' }).waitFor()
+  await shelf.getByRole('button', { name: 'Details', exact: true }).click()
+  console.log('Opened the connected PaperLedge record from the packaged reader.')
   await open('Open snapshot', web)
   await page.locator('.mainview article.web-content').waitFor()
   assert.equal(await toggle.count(), 0)

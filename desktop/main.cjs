@@ -286,6 +286,10 @@ handle('register-file', (f) => {
 handle('recent', () => library.slice(0, 15).map(({ id, name }) => ({ id, name })))
 handle('read', (id) => read(id))
 handle('ledge-status', ledge.status)
+handle('ledge-citation', ledge.resolve)
+handle('ledge-send', ledge.send)
+handle('ledge-related', ledge.related)
+handle('ledge-open', ledge.openRelated)
 function known(id, contentId) {
   const item = library.find((i) => i.id === id)
   const info = opened.get(id)

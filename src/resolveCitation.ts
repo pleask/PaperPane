@@ -16,6 +16,8 @@ export type CitationOptions = {
   signal?: AbortSignal
   active?: () => boolean
   file?: Promise<Source>
+  library?: boolean
+  annotatedSources?: () => string[]
   onPublisher?: (doi: string) => void
   onStatus?: (value: LookupUpdate) => void
   onProgress?: (stage: 'direct' | 'title' | 'agent') => void
@@ -51,6 +53,8 @@ export async function resolveCitation(
     signal,
     active,
     file,
+    library = true,
+    annotatedSources,
     onProgress,
     onStatus,
     onPublisher,
@@ -63,7 +67,8 @@ export async function resolveCitation(
   async function open(src: Source) {
     check()
     if (src.id === book.id) throw Error('That’s the paper containing this citation.')
-    return books.get(src.id) ?? obtain(src)
+    const cached = books.get(src.id)
+    return cached && (!src.contentId || cached.contentId === src.contentId) ? cached : obtain(src)
   }
   let entry = bibliographyEntry(book, to)
   async function verify(target: Paper, title: string) {
@@ -84,7 +89,11 @@ export async function resolveCitation(
   async function resolve() {
     check()
     // A local attachment is an explicit choice. Never search when it fails.
-    if (file) return remember(await open(await file))
+    if (file) {
+      const target = remember(await open(await file))
+      save('chosen-' + assoc(book, entry), target.id)
+      return target
+    }
 
     onProgress?.('direct')
     const waitForEntry = !book.ready && !to.publication && !to.doi
@@ -96,9 +105,33 @@ export async function resolveCitation(
     }
     check()
     const saved = stored(assoc(book, entry), '') || (entry !== to && stored(assoc(book, to), ''))
+    const chosen =
+      stored('chosen-' + assoc(book, entry), '') ||
+      (entry !== to && stored('chosen-' + assoc(book, to), ''))
+    // Prefer a library copy with the reader's annotations to a previously
+    // downloaded copy. An explicit replacement always wins.
+    if (library && native?.ledge && !(chosen && chosen === saved)) {
+      try {
+        onStatus?.({ message: 'Checking PaperLedge…' })
+        const hit = await native.ledge.resolve(libraryIdentity(entry), book.id, annotatedSources?.())
+        check()
+        if (hit) {
+          const target = await open(hit.source)
+          if (hit.byTitle) await verify(target, entry.paperTitle || '')
+          // Revalidate this match on every click, including after a folder
+          // is disconnected. Don't make it an automatic assistant source.
+          check()
+          save('library-source:' + target.id, true)
+          return target
+        }
+      } catch {
+        check()
+      }
+    }
     const titles = stored<Record<string, string>>('titles', {})
     const id = saved || localTitleMatch(entry, titles, book.id)
-    if (id && id !== book.id) {
+    const autoLibrary = id && id !== chosen && stored('library-source:' + id, false)
+    if (id && id !== book.id && !autoLibrary) {
       try {
         onStatus?.({ message: 'Checking a saved copy…' })
         const cached = books.get(id) ?? (native ? await open(await load(id)) : undefined)
@@ -241,5 +274,15 @@ export async function resolveCitation(
   } finally {
     signal.removeEventListener('abort', cancel!)
     unsubscribe?.()
+  }
+}
+
+export function libraryIdentity(entry: Place) {
+  return {
+    title: entry.paperTitle,
+    doi: entry.doi,
+    url: entry.publication?.url || entry.landing,
+    arxiv: entry.arxiv,
+    ...citationMatch(entry),
   }
 }

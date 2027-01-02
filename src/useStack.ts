@@ -4,6 +4,7 @@ import { useCallback, useLayoutEffect, useEffect, useRef, useState } from 'react
 import { pagePlace, type Place } from './core.ts'
 import type { Paper, Source } from './paper.ts'
 import { resolveCitation } from './resolveCitation.ts'
+import { annotatedSources } from './noteStore.ts'
 import type { Research, AskInput } from './researchTypes.ts'
 import { investigate } from './research.ts'
 import { fromFile, explain, native } from './platform.ts'
@@ -120,6 +121,7 @@ export function useStack(
     try {
       const target = await resolveCitation(request, {
         books,
+        annotatedSources,
         obtain,
         indexed,
         token,

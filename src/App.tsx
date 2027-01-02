@@ -13,6 +13,7 @@ import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
 import { NoteProvider } from './NoteLayer.tsx'
 import { resolveNoteJump, type LinkedPlace, type NoteTarget, type OpenRequest } from './noteJump.ts'
 import { useLibrary } from './useLibrary.ts'
+import { LibraryAction, LibrarySuggestions } from './Ledge.tsx'
 import { pageNote, location, type Note } from './notes.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
@@ -33,6 +34,7 @@ import {
   CircleUserRound,
   FolderOpen,
   History,
+  LibraryBig,
   List,
   LoaderCircle,
   PanelRight,
@@ -768,6 +770,7 @@ function Desk({
     [url, external] = useState('')
   const [drawer, draw] = useState<'find' | 'outline'>()
   const library = useLibrary(book)
+  const [related, showRelated] = useState(false)
   const [trail, setTrail] = useState<Pos[]>([])
   const [sizing, drag] = useState(false)
   const view = useRef<ViewHandle>(null),
@@ -803,6 +806,7 @@ function Desk({
       select(undefined)
       documentMenu(false)
       helpMenu(false)
+      showRelated(false)
       showAccount(undefined)
       external('')
     }
@@ -1066,6 +1070,8 @@ function Desk({
       <CardView
         key={c.uid + ':' + c.id}
         card={current(c)}
+        origin={origin}
+        tell={tell}
         book={b}
         highlights={highlights.get(b.id)}
         {...{ version, pick, hover, external, select, selection }}
@@ -1158,6 +1164,23 @@ function Desk({
                 <PanelRightOpen />
                 Open alongside…<kbd>{shiftMod}O</kbd>
               </button>
+              <LibraryAction
+                book={book}
+                status={library}
+                tell={tell}
+                close={() => documentMenu(false)}
+              />
+              {library?.connected && (
+                <button
+                  onClick={() => {
+                    documentMenu(false)
+                    toggle(true)
+                    showRelated(true)
+                  }}
+                >
+                  <LibraryBig /> Related papers in PaperLedge…
+                </button>
+              )}
               {recents.length > 0 && (
                 <>
                   <div className="eyebrow">Recent papers</div>
@@ -1182,7 +1205,7 @@ function Desk({
                       tabs.forget()
                       for (const k of Object.keys(localStorage))
                         if (
-                          k.startsWith('source:') ||
+                          /^(?:chosen-|library-)?source:/.test(k) ||
                           k === 'titles' ||
                           (/^paperpane\.v[12]:/.test(k) && !ids.some((id) => k === sessionKey(id)))
                         )
@@ -1473,6 +1496,16 @@ function Desk({
             </div>
           )}
           <aside className="rail" aria-label="Alongside" data-writing={!!nb.panel} hidden={!show}>
+            {visible && library?.connected && (
+              <LibrarySuggestions
+                book={book}
+                open={related}
+                close={() => showRelated(false)}
+                choose={(doc) => tabs.show([doc])}
+                automatic={show && suggest && !nb.panel}
+                show={() => showRelated(true)}
+              />
+            )}
             {show && (
               <div
                 className="railcontent"

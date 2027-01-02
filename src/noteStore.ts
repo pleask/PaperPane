@@ -149,3 +149,9 @@ function subscribe(callback: () => void) {
 export function useNotes() {
   return useSyncExternalStore(subscribe, () => state)
 }
+
+// Revision history also contains the paper open beside an annotation and
+// notes held in Trash. Only the actual annotated source can break a tie.
+export function annotatedSources(items = state.items) {
+  return [...new Set(items.filter((n) => !n.deleted).map((n) => n.source))]
+}
