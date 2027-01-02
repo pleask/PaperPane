@@ -39,6 +39,9 @@ try {
       '--test-account',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
+      // On a virtual display a hidden window can still receive just one
+      // animation frame per second. PDF.js yields between drawing batches.
+      '--disable-frame-rate-limit',
     ],
     env,
   })

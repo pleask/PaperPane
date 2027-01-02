@@ -95,6 +95,10 @@ Anyone with folder access can read shared notes. PaperPane writes one JSON file 
 
 Folder notes are tied to the exact file contents. Keep the old copy when replacing a document with a new version. If PaperPane cannot update the folder, the edit stays on your computer. Check the file and permissions before using **Retry** in Notes. Moving a shared note to Trash removes it from the current folder file. Other readers may already have copies.
 
+### Open an offline search result
+
+Search **Full text** in PaperLedge and choose **Open in PaperPane**. With both apps updated, the reader checks the file and looks for the excerpt on the requested page. A unique match is highlighted. For a repeated quote or an image-only scan, use the page number and the excerpt in the search results to check the source.
+
 ## Taking notes
 
 In the guide, open **Figure 1**, select **80%** on the first page and press **⌘N**. The editor opens below the figure so you can keep it in sight as you write. Try typing “40 mistakes out of 200. #metrics” and adding a checklist. Choose **Preview** to tick off an item. PaperPane saves as you type. Press **⌘Enter** when you’re done.

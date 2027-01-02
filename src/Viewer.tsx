@@ -1,6 +1,7 @@
 import { WebPeek, WebViewer } from './WebViewer.tsx'
 import { useNoteHints } from './NotePreview.tsx'
 import type { LinkedPlace } from './noteJump.ts'
+import { measuredPassage } from './passageMatch.ts'
 import {
   memo,
   useEffect,
@@ -92,8 +93,14 @@ export const Page = memo(function Page({
   const sheet = book.sheets[n]
   const dark = useDarkPaper()
   const hints = useNoteHints()
-  const notes = usePageNotes(book.id, n, clip)
   const [done, setDone] = useState(false)
+  const [typeset, setTypeset] = useState<HTMLDivElement>()
+  const notes = usePageNotes(book.id, n, clip)
+  const marks = useMemo(() => {
+    const boxes = highlight?.boxes
+    if (!typeset?.isConnected || !highlight?.evidenceQuote || !boxes) return boxes
+    return measuredPassage(typeset, highlight.evidenceQuote, boxes) ?? boxes
+  }, [typeset, highlight])
   const statusPosition = clip
     ? { left: (clip.x + clip.w / 2) * 100 + '%', top: (clip.y + clip.h / 2) * 100 + '%' }
     : undefined
@@ -197,7 +204,16 @@ export const Page = memo(function Page({
         textContentSource: content ?? page.streamTextContent(),
         viewport: v,
       })
-      await layer.render().catch(() => {})
+      try {
+        await layer.render()
+      } catch {
+        // A missing text layer still leaves a readable page and indexed marks.
+        return
+      }
+      if (alive) {
+        text.dataset.typeset = 'true'
+        setTypeset(text)
+      }
     }
     void draw().catch(() => {
       if (alive && !book.stopped) setError(true)
@@ -211,6 +227,7 @@ export const Page = memo(function Page({
   useEffect(() => {
     if (!visible) {
       el.current?.replaceChildren()
+      setTypeset(undefined)
       setDone(false)
     }
   }, [visible])
@@ -326,7 +343,7 @@ export const Page = memo(function Page({
           {saved?.map(({ rect }, i) => (
             <div key={'saved-' + i} className="saved-highlight" style={cssBox(rect)} />
           ))}
-          {highlight?.boxes?.map((box, i) => (
+          {marks?.map((box, i) => (
             <div key={i} className="mark" style={cssBox(box)} />
           ))}
           {highlight && !highlight.boxes && highlight.kind !== 'page' && (

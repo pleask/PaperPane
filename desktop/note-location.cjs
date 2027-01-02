@@ -5,9 +5,38 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 
+function validText(value, limit) {
+  return (
+    typeof value === 'string' &&
+    value.length <= limit &&
+    value.trim().length > 0 &&
+    !/[\u0000-\u001f]/.test(value)
+  )
+}
+
+function readPassage(value) {
+  if (!validText(value?.quote, 1600)) return
+  const { quote, question, title, other } = value
+  if (question === undefined) return { quote }
+  if (!validText(question, 2000) || !validText(title, 280)) return
+  const passage = { quote, question, title }
+  if (other !== undefined) {
+    if (!validText(other?.quote, 1600) || !validText(other.title, 280)) return
+    const { page } = other
+    if (page !== undefined && (!Number.isSafeInteger(page) || page < 0 || page > 100000)) return
+    passage.other = {
+      title: other.title,
+      quote: other.quote,
+      ...(page !== undefined && { page }),
+    }
+  }
+  return passage
+}
+
 function validatedTarget(value, now) {
+  const evidence = value?.format === 'paperledge/passage-1'
   if (
-    value?.format !== 'paperledge/location-1' ||
+    (!evidence && value?.format !== 'paperledge/location-1') ||
     !Number.isSafeInteger(value.sent) ||
     now < value.sent - 1000 ||
     now - value.sent > 15000 ||
@@ -20,6 +49,12 @@ function validatedTarget(value, now) {
     return
   const target = { sha256: value.sha256, page: value.page }
   const a = value.annotation
+  if (evidence) {
+    if (a !== undefined) return
+    const passage = readPassage(value.passage)
+    if (passage) return { ...target, passage }
+    return
+  }
   if (a !== undefined) {
     if (typeof a?.key !== 'string') return
     if (a.kind === 'zotero' && /^[A-Z0-9]{8}$/.test(a.key))
@@ -52,14 +87,16 @@ function takeLocation(home, file) {
     if (
       !stat.isFile() ||
       stat.nlink !== 1 ||
-      stat.size > 1024 ||
+      stat.size > 24576 ||
       stat.uid !== parent.uid ||
       stat.mode & 0o077
     )
       return
     const buf = Buffer.alloc(stat.size)
     if (fs.readSync(fd, buf, 0, buf.length, 0) !== buf.length) return
-    const target = validatedTarget(JSON.parse(buf.toString('utf8')), Date.now())
+    const parsed = JSON.parse(buf.toString('utf8'))
+    if (stat.size > 1024 && parsed?.format !== 'paperledge/passage-1') return
+    const target = validatedTarget(parsed, Date.now())
     if (!target) return
     if (fs.lstatSync(location).ino !== stat.ino) return
     fs.unlinkSync(location)
