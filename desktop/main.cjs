@@ -12,7 +12,7 @@ const { prepareSnapshot } = require('./snapshot.cjs')
 const { planResearch, answerResearch } = require('./research.cjs')
 const researchers = new Map()
 const { createReader } = require('./terra-session.cjs')
-const { modelPreference, modelInfo } = require('./models.cjs')
+const { createProviders } = require('./providers.cjs')
 const { codexJson } = require('./rank.cjs')
 const reader = createReader()
 const { findPaper } = require('./find-paper.cjs')
@@ -35,11 +35,15 @@ if (smoke) {
   app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'paperpane-test-')))
   if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
 }
-const models = modelPreference(app.getPath('userData'))
+const models = createProviders({
+  home: app.getPath('userData'),
+  storage: require('electron').safeStorage,
+})
 // One research question may make several calls while the reader changes
 // models for the next question. Each call includes the original choice.
 function forModel(run, id = models.get()) {
-  const { id: model } = modelInfo(id)
+  if (models.external(id)) return models.bound(id)
+  const { id: model } = models.info(id)
   return (options) => run({ ...options, model })
 }
 // Give the packaged helper a separate home, including on machines where
@@ -227,7 +231,16 @@ function handle(channel, fn) {
     return fn(...args)
   })
 }
-function requireAccount() {
+function requireOnline(model = models.get()) {
+  const profile = models.info(model)
+  if (models.external(model) && !profile.online)
+    throw Error('Online lookups are off for this provider. Choose a PDF or change providers.')
+}
+function requireAccount(model = models.get()) {
+  if (models.external(model)) {
+    models.bound(model)
+    return
+  }
   if (account && account.state.status !== 'signedIn')
     throw Error('Sign in with ChatGPT to use the assistant. You can also open a PDF yourself.')
 }
@@ -237,6 +250,7 @@ if (account) {
   handle('account-cancel', () => account.cancel())
   handle('account-logout', () => account.logout())
 }
+handle('providers', (action) => models.settings(action))
 handle('model-get', () => models.get())
 handle('model-set', (id) => models.set(id))
 handle('initial', () => {
@@ -347,7 +361,7 @@ async function search(token, run) {
   return read(remember(file).id)
 }
 handle('search-author', (author, token, publicationsOnly, model) => {
-  requireAccount()
+  requireAccount(model)
   return withLookup(token, (signal, status) =>
     searchAuthor(
       { name: author?.name, field: author?.field, publicationsOnly: publicationsOnly === true },
@@ -359,7 +373,7 @@ handle('search-author', (author, token, publicationsOnly, model) => {
   )
 })
 handle('search-concept', (concept, token, model) => {
-  requireAccount()
+  requireAccount(model)
   return withLookup(token, (signal, status) =>
     searchConcept(
       concept,
@@ -371,9 +385,16 @@ handle('search-concept', (concept, token, model) => {
   )
 })
 handle('find-paper', async (title, token, skipSite, model = models.get()) => {
-  requireAccount()
+  requireAccount(model)
   return search(token, async (signal, status) => {
-    const result = await findPaper({ title, skipSite }, signal, status, model)
+    const result = await findPaper(
+      { title, skipSite },
+      signal,
+      status,
+      model,
+      forModel(codexJson, model),
+      models.info(model).name,
+    )
     signal.throwIfAborted()
     return resolvePaper(
       result.url,
@@ -389,8 +410,9 @@ handle('find-paper', async (title, token, skipSite, model = models.get()) => {
   })
 })
 handle('cancel-lookup', (token) => searches.get(token)?.abort())
-handle('paper-title', (title, token, hint) =>
-  search(token, (signal, status) =>
+handle('paper-title', (title, token, hint, model) => {
+  requireOnline(model)
+  return search(token, (signal, status) =>
     resolveTitle(
       title,
       path.join(app.getPath('userData'), 'Sources'),
@@ -401,9 +423,10 @@ handle('paper-title', (title, token, hint) =>
       hint,
       status,
     ),
-  ),
-)
-handle('publication', async (url, doi, token) => {
+  )
+})
+handle('publication', async (url, doi, token, model) => {
+  requireOnline(model)
   const open = (signal, status) =>
     resolvePaper(
       url,
@@ -529,7 +552,7 @@ for (const [channel, handler] of [
   ['answer-research', answerResearch],
 ]) {
   handle(channel, async (data, token, model) => {
-    requireAccount()
+    requireAccount(model)
     if (typeof token !== 'string' || !/^[-a-f0-9]{36}$/.test(token) || researchers.has(token))
       throw Error('Invalid research request.')
     if (researchers.size >= 3) throw Error('Three questions are running. Try again when one finishes.')
@@ -547,6 +570,7 @@ for (const [channel, handler] of [
     } catch (error) {
       if (
         account &&
+        !models.external(model) &&
         !controller.signal.aborted &&
         /sign.in|login|authentication|API key/i.test(error.message)
       )
@@ -558,6 +582,7 @@ for (const [channel, handler] of [
   })
 }
 handle('prepare-reader', () => {
+  if (models.external()) return
   if (account && account.state.status !== 'signedIn') return
   if (!smoke || (!app.isPackaged && process.argv.includes('--test-warmup')))
     void reader.prepare().catch(() => {})

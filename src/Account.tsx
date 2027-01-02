@@ -57,10 +57,11 @@ export function ConnectButton({ state, show }: { state: AccountState; show: () =
 type Props = {
   state: AccountState
   close: () => void
+  providers?: () => void
   auto: boolean
   setAuto: (value: boolean) => void
 }
-export function AccountDialog({ state, close, auto, setAuto }: Props) {
+export function AccountDialog({ state, close, auto, setAuto, providers }: Props) {
   const service = native?.account
   const [error, setError] = useState('')
   if (!service) return null
@@ -133,6 +134,7 @@ export function AccountDialog({ state, close, auto, setAuto }: Props) {
           ) : (
             <>
               <button onClick={dismiss}>Keep reading</button>
+              {providers && <button onClick={providers}>AI providers…</button>}
               <button
                 className="primary"
                 onClick={() => invoke(service.login)}

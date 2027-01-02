@@ -18,7 +18,7 @@ export function useExplanation(
   library: Library,
 ) {
   const [state, set] = useState<{ at: Selected; study: Research }>()
-  const [manual, request] = useState<{ at: Selected }>()
+  const [manual, request] = useState<{ at: Selected; model: string }>()
   const engine = useRef(library)
   engine.current = library
   const cache = useRef(new Map<string, Research>())
@@ -26,7 +26,12 @@ export function useExplanation(
     if (auto) void native?.prepareReader?.().catch(() => {})
   }, [auto])
   useEffect(() => {
-    if (!native || !selection || (!auto && manual?.at !== selection)) return
+    if (
+      !native ||
+      !selection ||
+      (!auto && (manual?.at !== selection || manual.model !== currentModel()))
+    )
+      return
     const { book, quote, at } = selection
     const modelId = currentModel()
     const key = JSON.stringify([
@@ -48,6 +53,7 @@ export function useExplanation(
     }
     const controller = new AbortController()
     const base: Research = {
+      providerId: modelId.startsWith('provider:') ? modelId : undefined,
       question: quote
         ? 'What does “' + shorten(quote, 86) + '” mean here?'
         : 'What does the selected part of the page show, and what does it mean here?',
@@ -94,7 +100,7 @@ export function useExplanation(
   return {
     study: selection && state?.at === selection ? state.study : undefined,
     run: () => {
-      if (selection) request({ at: selection })
+      if (selection) request({ at: selection, model: currentModel() })
     },
   }
 }

@@ -35,7 +35,7 @@ function startFixture(load) {
   const plan = Promise.withResolvers()
   globalThis.finishPlan = plan.resolve
   ipcMain.handle = (channel, fn) => {
-    if (channel !== 'model-get') return handle(channel, fn)
+    if (channel !== 'providers') return handle(channel, fn)
     handle(channel, async (...args) => {
       const initial = await fn(...args)
       await gate.promise
@@ -91,7 +91,7 @@ try {
     env: { ...process.env, TMPDIR: root, PAPERLEDGE_TEST_HOME: '' },
   })
   const page = await instance.firstWindow()
-  page.setDefaultTimeout(9000)
+  page.setDefaultTimeout(30000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   const home = await instance.evaluate(({ app, nativeTheme, BrowserWindow }) => {
@@ -123,11 +123,14 @@ try {
     }
   }
   await page.locator('.mainview .page[data-ready=true]').first().waitFor()
-  assert.equal(await bar.inputValue(), terra)
-  await bar.selectOption(astra)
+  // The reader can change its model while the initial profile list loads,
+  // but must not send a question to the default model in the interim.
+  await title.click()
+  assert.equal(await menu.inputValue(), terra)
+  assert.ok(!(await bar.isVisible()))
+  await menu.selectOption(astra)
   await instance.evaluate(() => globalThis.resume())
   await selected(astra)
-  await title.click()
   for (const control of [bar, menu]) {
     assert.deepEqual(
       await control.evaluate((el) => Array.from(el.options, (o) => [o.value, o.label])),

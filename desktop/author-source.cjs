@@ -471,6 +471,7 @@ async function searchAuthor(input, signal, status = () => {}, request = fetchPro
       signal,
       schema: sourceSchema,
       timeoutMs: 28000,
+      publicQuery: [author.name, author.field].filter(Boolean).join(' '),
       searchDomains: attempt ? sites : profileSearch,
       searchStatus: (step) => {
         if (signal.aborted) return

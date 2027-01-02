@@ -1,6 +1,7 @@
 import type { PlanInput, Plan, AnswerInput, Answer, AuthorLookup, WebSource } from './researchTypes.ts'
 import type { FolderNotes } from './folderNotes.ts'
 import type { Source } from './paper.ts'
+import type { ProviderAction, ProviderState } from './ProviderSettings.tsx'
 import type { OpenRequest } from './noteJump.ts'
 export type LookupUpdate = { message: string; received?: number; total?: number }
 export type IndexLimit = { service: 'OpenAlex' | 'arXiv'; retryAt: number }
@@ -10,6 +11,7 @@ export type AccountState = {
   error?: string
 }
 interface Bridge {
+  providers?: (action: ProviderAction) => Promise<ProviderState>
   model?: {
     get: () => Promise<string>
     set: (id: string) => Promise<string>
@@ -28,7 +30,12 @@ interface Bridge {
   open: () => Promise<Source | null>
   openTabs?: () => Promise<Recent[]>
   closeWindow?: () => Promise<void>
-  publication: (url: string | undefined, doi?: string, token?: string) => Promise<Source>
+  publication: (
+    url: string | undefined,
+    doi?: string,
+    token?: string,
+    modelId?: string,
+  ) => Promise<Source>
   onLookupProgress?: (fn: (update: LookupUpdate & { token: string }) => void) => () => void
   searchConcept?: (concept: string, token: string, modelId?: string) => Promise<WebSource[]>
   searchAuthor?: (
@@ -43,6 +50,7 @@ interface Bridge {
     title: string,
     token: string,
     hint: { author?: string; coauthor?: string; year?: number },
+    modelId?: string,
   ) => Promise<Source | { publisherDOI?: string; limit?: IndexLimit }>
   folderNotes?: (id: string, hash: string) => Promise<Pick<FolderNotes, 'notes' | 'skipped'>>
   saveFolderNote?: (id: string, hash: string, change: unknown) => Promise<void>

@@ -13,6 +13,18 @@ import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
 import { NoteProvider } from './NoteLayer.tsx'
 import { resolveNoteJump, type LinkedPlace, type NoteTarget, type OpenRequest } from './noteJump.ts'
 import { pageNote, location, type Note } from './notes.ts'
+import { ProviderSettings } from './ProviderSettings.tsx'
+import './providers.css'
+import {
+  currentModel,
+  codexModel,
+  manageProviders,
+  useProviders,
+  useModel,
+  providerFor,
+  sameProvider,
+  readyForRequests,
+} from './model.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
 import { useExplanation } from './useExplanation.ts'
@@ -26,6 +38,7 @@ import {
   Check,
   ChevronDown,
   CircleHelp,
+  Server,
   FilePlus2,
   MessageCircleQuestion,
   NotebookPen,
@@ -52,7 +65,7 @@ import {
   type Pos,
 } from './core.ts'
 import { load, save, stored, fromFile, native, mod, shiftMod, explain, type Recent } from './platform.ts'
-import { Drawer, Help, Icon, Pages, Zoom } from './widgets.tsx'
+import { Drawer, Help, Icon, Modal, Pages, Zoom } from './widgets.tsx'
 import { Peek, Viewer, type Anchor, type Hover, type ViewHandle, type Selected } from './Viewer.tsx'
 import { CardView, External, type Pick } from './side.tsx'
 
@@ -728,17 +741,40 @@ function Desk({
     documentMenu(false)
     focus(undefined)
   }
-  const [auto, setAuto] = useState(() => stored('explainSelections', true))
+  const model = useModel()
+  const providers = useProviders()
+  const provider = providerFor(model.id)
+  const externalModel = model.id.startsWith('provider:')
+  const scope = externalModel ? model.id : ''
+  const autoKey = scope ? 'explainSelections:' + scope : 'explainSelections'
+  const [choice, setChoice] = useState(() => ({ key: autoKey, value: stored(autoKey, !externalModel) }))
+  const auto = choice.key === autoKey ? choice.value : stored(autoKey, !externalModel)
+  const setAuto = (value: boolean) => setChoice({ key: autoKey, value })
+  const [providerPanel, showProviders] = useState(false)
+  const [retry, confirmRetry] = useState<{ uid: string; destination: string }>()
+  const webAllowed = !externalModel || (!!provider?.online && provider.search !== 'none')
+  const lastScope = useRef(scope)
+  const switched = lastScope.current !== scope
+  useEffect(() => {
+    if (lastScope.current !== scope) {
+      lastScope.current = scope
+      confirmRetry(undefined)
+      select(undefined)
+      window.getSelection()?.removeAllRanges()
+    }
+  }, [scope])
   const [lookUpTerms, setLookUpTerms] = useState(() => stored('lookUpTerms', true))
   const [lookUpWeb, setLookUpWeb] = useState(() => stored('lookUpWeb', true))
-  const connected = account.status === 'signedIn'
+  const connected =
+    readyForRequests() &&
+    (externalModel ? !!provider && !provider.locked : account.status === 'signedIn')
   const [accountPanel, showAccount] = useState<'account' | 'ask' | 'explain'>()
   const lastStatus = useRef(account.status)
   const explanation = useExplanation(
-    connected ? selection : undefined,
+    connected && !switched ? selection : undefined,
     auto && connected,
     lookUpTerms,
-    lookUpTerms && lookUpWeb,
+    lookUpTerms && lookUpWeb && webAllowed,
     {
       books,
       indexed,
@@ -748,7 +784,7 @@ function Desk({
   useEffect(() => {
     const prev = lastStatus.current
     lastStatus.current = account.status
-    if (prev === 'pending' && connected) {
+    if (prev === 'pending' && account.status === 'signedIn') {
       showAccount(undefined)
       tell('ChatGPT connected.')
       if (accountPanel === 'ask') askAbout(selection)
@@ -790,7 +826,7 @@ function Desk({
     if (visible) {
       document.title = book.title + ' — PaperPane'
       setSuggest(stored('suggestReferences', false))
-      setAuto(stored('explainSelections', true))
+      setAuto(stored(autoKey, !externalModel))
       setLookUpTerms(stored('lookUpTerms', true))
       setLookUpWeb(stored('lookUpWeb', true))
     } else {
@@ -800,6 +836,8 @@ function Desk({
       documentMenu(false)
       helpMenu(false)
       showAccount(undefined)
+      showProviders(false)
+      confirmRetry(undefined)
       external('')
     }
   }, [visible, book.title])
@@ -922,7 +960,8 @@ function Desk({
     if (!native) return
     if (!connected) {
       documentMenu(false)
-      showAccount('ask')
+      if (externalModel) showProviders(true)
+      else showAccount('ask')
       return
     }
     hover()
@@ -1052,7 +1091,17 @@ function Desk({
           close={() => stack.remove(c)}
           stop={() => stack.stop(c)}
           retry={() => {
-            if (c.study) stack.research(b, c.study, c)
+            if (!c.study) return
+            if (!connected) {
+              if (externalModel) showProviders(true)
+              else showAccount('account')
+              return
+            }
+            if (!sameProvider(c.study.providerId, model.id)) {
+              confirmRetry({ uid: c.uid, destination: model.id })
+              return
+            }
+            stack.research(b, c.study, c)
           }}
         />
       )
@@ -1201,7 +1250,7 @@ function Desk({
                     >
                       <CircleUserRound />
                       <span>
-                        {connected
+                        {account.status === 'signedIn'
                           ? 'ChatGPT account…'
                           : account.status === 'pending'
                             ? 'Finish signing in…'
@@ -1210,12 +1259,27 @@ function Desk({
                     </button>
                   )}
                   <ModelPicker menu tell={tell} />
+                  {native.providers && (
+                    <button
+                      onClick={() => {
+                        documentMenu(false)
+                        showProviders(true)
+                      }}
+                    >
+                      <Server />
+                      <span>AI providers…</span>
+                    </button>
+                  )}
                   <button
                     role="menuitemcheckbox"
                     aria-checked={auto}
-                    title="Send highlighted text and relevant context to OpenAI using your ChatGPT plan"
+                    title={
+                      externalModel
+                        ? 'Send highlighted text and relevant context to ' + model.name
+                        : 'Send highlighted text and relevant context to OpenAI using your ChatGPT plan'
+                    }
                     onClick={() => {
-                      save('explainSelections', !auto)
+                      save(autoKey, !auto)
                       setAuto(!auto)
                       documentMenu(false)
                     }}
@@ -1227,7 +1291,11 @@ function Desk({
                   <button
                     role="menuitemcheckbox"
                     aria-checked={lookUpTerms}
-                    title="For missing definitions, check the references and look for an original paper online by title"
+                    title={
+                      provider && !provider.online
+                        ? 'Check locally available references only'
+                        : 'For missing definitions, check the references and look for an original paper online by title'
+                    }
                     onClick={() => {
                       save('lookUpTerms', !lookUpTerms)
                       setLookUpTerms(!lookUpTerms)
@@ -1241,12 +1309,14 @@ function Desk({
                   {(native?.searchConcept || native?.searchAuthor) && (
                     <button
                       role="menuitemcheckbox"
-                      aria-checked={lookUpTerms && lookUpWeb}
-                      disabled={!lookUpTerms}
+                      aria-checked={webAllowed && lookUpTerms && lookUpWeb}
+                      disabled={!lookUpTerms || !webAllowed}
                       title={
-                        lookUpTerms
-                          ? 'Search the web for a selected author’s name and field or for a term the papers don’t explain'
-                          : 'Enable paper lookup to use web sources'
+                        !webAllowed
+                          ? 'Set up a search service in AI providers to enable web search'
+                          : lookUpTerms
+                            ? 'Search the web for a selected author’s name and field or for a term the papers don’t explain'
+                            : 'Enable paper lookup to use web sources'
                       }
                       onClick={() => {
                         save('lookUpWeb', !lookUpWeb)
@@ -1256,7 +1326,7 @@ function Desk({
                     >
                       <Globe />
                       <span>Search the web if needed</span>
-                      {lookUpTerms && lookUpWeb && <Check />}
+                      {webAllowed && lookUpTerms && lookUpWeb && <Check />}
                     </button>
                   )}
                 </>
@@ -1491,18 +1561,39 @@ function Desk({
             {!nb.panel && (native ? !connected : !book.web) && (
               <div className="ask-form">
                 <div className="ask-compose ask-connect">
-                  {native && <ConnectButton state={account} show={() => showAccount('ask')} />}
+                  {native &&
+                    (externalModel ? (
+                      <button className="connect-chat" type="button" onClick={() => showProviders(true)}>
+                        <Server size={20} />
+                        <span>
+                          <strong>Open AI providers</strong>
+                          <small>
+                            {provider?.locked
+                              ? 'Unlock ' + model.name + ' to ask a question'
+                              : 'Choose a model to ask a question'}
+                          </small>
+                        </span>
+                      </button>
+                    ) : (
+                      <ConnectButton state={account} show={() => showAccount('ask')} />
+                    ))}
                   {suggestionSwitch}
                 </div>
               </div>
             )}
-            {native && connected && (
+            {native && (
               <AskComposer
+                enabled={connected}
                 book={book}
                 suggestions={suggestionSwitch}
                 area={questionField}
                 tell={tell}
-                hasConversation={cards.some((c) => c.study?.status === 'complete' && !c.study.explain)}
+                hasConversation={cards.some(
+                  (c) =>
+                    c.study?.status === 'complete' &&
+                    !c.study.explain &&
+                    sameProvider(c.study.providerId, model.id),
+                )}
                 context={questionContext}
                 clear={() => setQuestionContext(undefined)}
                 submit={(paper, input) => stack.research(paper, input)}
@@ -1550,17 +1641,67 @@ function Desk({
               window.getSelection()?.removeAllRanges()
             }
           }}
-          explain={connected ? explanation.run : () => showAccount('explain')}
+          explain={
+            connected
+              ? explanation.run
+              : externalModel
+                ? () => showProviders(true)
+                : () => showAccount('explain')
+          }
         />
+      )}
+      {retry && connected && retry.destination === model.id && (
+        <Modal title={'Retry with ' + model.name + '?'} onClose={() => confirmRetry(undefined)}>
+          <div className="account-dialog">
+            <p>
+              This question was sent to a different provider. Retrying sends the question, selected text
+              and relevant excerpts{!provider || provider.vision ? ' and images' : ''} to {model.name} (
+              {model.version}).
+            </p>
+            <footer>
+              <button onClick={() => confirmRetry(undefined)}>Cancel</button>
+              <button
+                className="primary"
+                onClick={() => {
+                  const item = cards.find((card) => card.uid === retry.uid)
+                  const origin = item && books.get(item.id)
+                  confirmRetry(undefined)
+                  if (item?.study && origin && retry.destination === currentModel())
+                    stack.research(origin, item.study, item)
+                }}
+              >
+                Send to {model.name}
+              </button>
+            </footer>
+          </div>
+        </Modal>
+      )}
+      {providerPanel && native?.providers && (
+        <Modal title="AI providers" wide onClose={() => showProviders(false)}>
+          <ProviderSettings
+            app="PaperPane"
+            state={providers}
+            manage={manageProviders}
+            codexId={codexModel()}
+          />
+        </Modal>
       )}
       {accountPanel && (
         <AccountDialog
           state={account}
           close={() => showAccount(undefined)}
-          auto={auto}
+          providers={
+            native?.providers
+              ? () => {
+                  showAccount(undefined)
+                  showProviders(true)
+                }
+              : undefined
+          }
+          auto={externalModel ? stored('explainSelections', true) : auto}
           setAuto={(value) => {
             save('explainSelections', value)
-            setAuto(value)
+            setChoice({ key: 'explainSelections', value })
           }}
         />
       )}

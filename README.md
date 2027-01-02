@@ -25,7 +25,7 @@ Can accuracy rise from 80% to 90% while mistakes fall by half? In the built-in g
 
 ## Select text for an explanation
 
-After you [sign in with ChatGPT](docs/reading.md#chatgpt-settings), select the claim about accuracy on page 1. The sample explanation shows why the error rate halves, with Figure 1 from page 2 right below the selected words.
+After you [sign in with ChatGPT](docs/reading.md#chatgpt-settings) or [set up a provider](docs/providers.md), select the claim about accuracy on page 1. The sample explanation shows why the error rate halves, with Figure 1 from page 2 right below the selected words.
 
 <p align="center">
   <a href="docs/selection.png">
@@ -114,6 +114,6 @@ PaperPane opens a four-page guide with invented data on first launch. To try you
 
 You can read, annotate and export local documents without an account. Private notes stay on your computer. Anyone with access to the folder can read notes you choose to [save beside the document](docs/reading.md#saved-webpages-and-folder-notes). PaperPane excludes your notebook from AI requests.
 
-Opening citations can send titles or identifiers to publishers, OpenAlex or arXiv. Questions and explanations use the included Codex runtime and your ChatGPT plan. OpenAI can receive your question, selection, relevant passages, figures and earlier answers. **Automatic explanations and web lookup are on by default after sign-in.** Web searches can include an author’s name, research field or the topic of a selection. Review the [data and account settings](docs/reading.md#model-use-and-limits) before opening sensitive material.
+Opening citations can send titles or identifiers to publishers, OpenAlex or arXiv. Questions and explanations can use your ChatGPT plan through Codex, or [a separate API or local model](docs/providers.md). The selected model can receive your question, selection, relevant passages, figures and earlier answers. **Automatic explanations and web lookup are on by default for ChatGPT.** Both start off for new provider profiles. Web searches can include an author’s name, research field or the topic of a selection. Review the [data and account settings](docs/reading.md#model-use-and-limits) before opening sensitive material.
 
 [Report a problem](https://github.com/pleask/PaperPane/issues/new) with a public example, page number and citation label. Please leave out private documents and credentials.

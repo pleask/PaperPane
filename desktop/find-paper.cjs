@@ -68,8 +68,8 @@ function checkPaper(reply, title, name) {
     throw Error(name + ' returned an unsupported paper link.')
   return { url: source.url, title }
 }
-async function findPaper(input, signal, status, model = defaultModel) {
-  const { name } = modelInfo(model)
+async function findPaper(input, signal, status, model = defaultModel, run = codexJson, label) {
+  const name = label ?? modelInfo(model).name
   const paper = citation(input)
   // Exclude the publisher that already failed, including aliases. Only literal
   // hosts from this table can be used. The original URL never enters the prompt.
@@ -93,7 +93,8 @@ async function findPaper(input, signal, status, model = defaultModel) {
       if (step === 'searching') status(name + ' is searching academic sites…')
       if (step === 'reviewing') status(name + ' is reviewing the search results…')
     })
-  const reply = await codexJson({ prompt, schema, searchDomains, signal, searchStatus, model })
+  const publicQuery = [paper.title, paper.author, paper.year].filter(Boolean).join(' ')
+  const reply = await run({ prompt, schema, searchDomains, publicQuery, signal, searchStatus, model })
   status?.('Checking the link ' + name + ' found…')
   const result = checkPaper(reply, paper.title, name)
   if (skip && publication(result.url)?.site === skip)

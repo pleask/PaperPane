@@ -364,6 +364,7 @@ async function findPages(
     schema,
     signal,
     searchDomains,
+    publicQuery: concept,
     timeoutMs: 28000,
     searchStatus: (step) => {
       if (signal.aborted) return

@@ -1,5 +1,5 @@
 import type { Place } from './core.ts'
-import { currentModel, modelName } from './model.ts'
+import { currentModel, modelName, providerFor, modelReady, readyForRequests } from './model.ts'
 import { publication } from '../desktop/publications.mjs'
 import type { Paper, Source } from './paper.ts'
 import { confirmsTitle } from './identity.ts'
@@ -46,7 +46,7 @@ export async function resolveCitation(
     obtain,
     indexed,
     token = crypto.randomUUID(),
-    modelId = currentModel(),
+    modelId: requestedModel,
     arxivHint,
     signal,
     active,
@@ -80,6 +80,7 @@ export async function resolveCitation(
     return target
   }
 
+  const initialModel = requestedModel ?? (readyForRequests() ? currentModel() : undefined)
   let searching = false
   async function resolve() {
     check()
@@ -115,13 +116,29 @@ export async function resolveCitation(
     }
     if (!native) throw Error('Automatic downloads are available in the desktop app.')
 
+    if (!initialModel) await modelReady
+    check()
+    const modelId = initialModel ?? currentModel()
+    const provider = providerFor(modelId)
+    if (!readyForRequests() || (modelId.startsWith('provider:') && !provider))
+      throw Error('Check AI providers or choose a PDF.')
+    if (provider && !provider.online)
+      throw Error('Online lookups are off for this provider. Choose a PDF or change providers.')
+    // Older desktop bridges and browser fixtures take only the original arguments.
+    const pin: [] | [string] = native.providers ? [modelId] : []
     let failure: unknown
     let limit: IndexLimit | undefined
     if (entry.publication || entry.doi) {
       try {
-        const source = onStatus
-          ? await native.publication(entry.publication?.url, entry.doi, token)
-          : await native.publication(entry.publication?.url, entry.doi)
+        const source =
+          onStatus || pin.length
+            ? await native.publication(
+                entry.publication?.url,
+                entry.doi,
+                onStatus ? token : undefined,
+                ...pin,
+              )
+            : await native.publication(entry.publication?.url, entry.doi)
         const paper = await open(source)
         // A proposed identifier is just a shortcut to a public PDF. If it
         // points to a different work, discard it and search by title.
@@ -154,7 +171,7 @@ export async function resolveCitation(
         check()
         onStatus?.({ message: 'Checking a possible arXiv copy…' })
         try {
-          const target = await open(await native.publication(proposed.url, undefined, token))
+          const target = await open(await native.publication(proposed.url, undefined, token, ...pin))
           await verify(target, title)
           return remember(target)
         } catch {
@@ -169,7 +186,7 @@ export async function resolveCitation(
       check()
       searching = true
       try {
-        const source = await native.lookupTitle(title, token, hint)
+        const source = await native.lookupTitle(title, token, hint, ...pin)
         check()
         if (!('id' in source)) {
           limit = source.limit
@@ -186,7 +203,9 @@ export async function resolveCitation(
       }
     }
     check()
-    if (native.account && (await native.account.state()).status !== 'signedIn') {
+    if (provider && (provider.locked || provider.search === 'none'))
+      throw Error('No verified open copy found. Check search settings in AI providers or choose a PDF.')
+    if (!provider && native.account && (await native.account.state()).status !== 'signedIn') {
       check()
       if (limit && limit.retryAt > Date.now()) {
         const time = new Date(limit.retryAt).toLocaleString(undefined, {

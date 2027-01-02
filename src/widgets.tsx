@@ -201,16 +201,16 @@ export function Help({ close }: { close: () => void }) {
           <p>
             Sections end at the next heading of the same or higher level. Click a citation to open the
             full paper. When the bibliography gives no direct link, PaperPane can look up a published
-            title on OpenAlex and arXiv. If that fails and you’re signed in, PaperPane can search for an
-            open copy using your ChatGPT plan.
+            title on OpenAlex and arXiv when online lookups are enabled. ChatGPT or a configured search
+            service can also look for open copies.
           </p>
           <p>
-            {native?.account && (
+            {native?.providers && (
               <>
-                Choose <strong>Sign in with ChatGPT</strong> in the sidebar to enable questions and
-                explanations. You can sign out from the document title menu.{' '}
+                Choose <strong>AI providers</strong> in the document title menu to add a model.{' '}
               </>
             )}
+            {native?.account && <>You can also sign in with ChatGPT in the sidebar. </>}
             Ask a question at the bottom of the sidebar. You can refer to earlier answers, open PDFs and
             saved items, even when folded. Close an item to leave it out of future questions.{' '}
             <strong>Follow citations</strong> lets PaperPane look up additional papers.
@@ -267,8 +267,8 @@ export function Help({ close }: { close: () => void }) {
             these options off in the document title menu.
           </p>
           <p>
-            Explanations and answers use your ChatGPT plan. OpenAI receives the question or selection,
-            relevant excerpts and PDF crops. Questions can also include earlier exchanges. Web searches
+            Your selected model receives your question or selection, relevant excerpts and, if enabled,
+            PDF crops. Follow-ups include earlier answers from the same provider profile. Web searches
             use a paper title, a short public term or a selected author’s name and field. PaperPane
             checks the pages it cites.
           </p>

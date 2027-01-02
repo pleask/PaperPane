@@ -5,6 +5,7 @@ import { pagePlace, type Place } from './core.ts'
 import type { Paper, Source } from './paper.ts'
 import { resolveCitation } from './resolveCitation.ts'
 import type { Research, AskInput } from './researchTypes.ts'
+import { currentModel } from './model.ts'
 import { investigate } from './research.ts'
 import { fromFile, explain, native } from './platform.ts'
 import { isQuestion, raise, slotKey, stamp, type Card } from './stack.ts'
@@ -177,6 +178,7 @@ export function useStack(
   }
   function research(p: Paper, input: AskInput, existing?: Card) {
     if (!native) return
+    const modelId = currentModel()
     const uid = existing?.uid ?? crypto.randomUUID()
     cancel(uid)
     const controller = new AbortController()
@@ -190,6 +192,7 @@ export function useStack(
     const sidebar = [...context.filter((c) => !isQuestion(c)), ...context.filter(isQuestion).reverse()]
     const root = isExplanation ? p : main
     const base: Research = {
+      providerId: modelId.startsWith('provider:') ? modelId : undefined,
       question,
       selected,
       follow,
@@ -212,6 +215,7 @@ export function useStack(
     update((items) => (existing ? items.map((c) => (c.uid === uid ? card : c)) : [...items, card]))
     const active = () => questions.current.get(uid) === controller
     void investigate(root, base, {
+      modelId,
       sidebar: isExplanation ? [] : sidebar,
       books,
       obtain,

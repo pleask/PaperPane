@@ -2,7 +2,7 @@ import { loc, normal, shorten, type Place } from './core.ts'
 import { columnAt, sectionAt } from './sections.ts'
 import type { Paper } from './paper.ts'
 import { native, explain } from './platform.ts'
-import { currentModel, modelReady } from './model.ts'
+import { currentModel, modelReady, providerFor, sameProvider, readyForRequests } from './model.ts'
 import { backgroundPaper, safeCitationTitle } from './references.ts'
 import { titleKey } from '../desktop/publications.mjs'
 import { resolveCitation, type CitationOptions } from './resolveCitation.ts'
@@ -289,6 +289,15 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   await modelReady
   signal.throwIfAborted()
   const modelId = ctx.modelId ?? currentModel()
+  const provider = providerFor(modelId)
+  if (!readyForRequests() || (modelId.startsWith('provider:') && !provider))
+    throw Error('This provider is unavailable. Choose a model in AI providers.')
+  if (provider?.locked) throw Error('Unlock this model in AI providers before using it.')
+  const imagesEnabled = !provider || provider.vision
+  if (!imagesEnabled && base.anchor?.kind === 'region' && !base.selected)
+    throw Error('This selection needs a model with images enabled. Select text or change providers.')
+  const canSearch = !provider || (provider.online && provider.search !== 'none')
+  base = { ...base, providerId: provider?.id, web: base.web && canSearch }
   let study = base
   const publish = (patch: Partial<Research>) => {
     signal.throwIfAborted()
@@ -296,7 +305,10 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     report(study)
   }
   const { selected, question } = base
-  const cards = base.explain ? [] : activeCards(ctx.sidebar ?? [], question)
+  const sidebar = (ctx.sidebar ?? []).filter(
+    (c) => !c.study || sameProvider(c.study.providerId, modelId),
+  )
+  const cards = base.explain ? [] : activeCards(sidebar, question)
   const focus = base.anchorBookId ? ctx.books.get(base.anchorBookId) : book
   const visible = new Set([
     book,
@@ -380,7 +392,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
   const targets: TargetQuery[] = []
   const arxivHints = new Map<string, string>()
   const warnings: string[] = []
-  if ((ctx.sidebar?.length ?? 0) > cards.length && !base.explain)
+  if (sidebar.length > cards.length && !base.explain)
     warnings.push('This sidebar is large. I prioritised the newest and most relevant items.')
   if (base.anchorBookId && !focus) warnings.push('The PDF containing the selection is no longer open.')
   if (base.follow && references.length && !base.explain) {
@@ -619,11 +631,23 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
             ? []
             : explanationImages(rows, base, targets.length > 0)
           : [...rows].sort((a, b) => priority(b) - priority(a))
-    const visuals = await imagesFor(
-      region && !mode.author ? [region, ...visualRows.filter((e) => e !== region)] : visualRows,
-      ctx,
-      base.explain ? (region && illustration ? 2 : 1) : 3,
-    )
+    if (
+      !imagesEnabled &&
+      (region ||
+        illustration ||
+        pinned.length ||
+        visualRows.some((row) => isVisual(row.item.to) && priority(row) > 0))
+    ) {
+      const note = 'Images are off for this model. I used the available text only.'
+      if (!warnings.includes(note)) warnings.push(note)
+    }
+    const visuals = !imagesEnabled
+      ? []
+      : await imagesFor(
+          region && !mode.author ? [region, ...visualRows.filter((e) => e !== region)] : visualRows,
+          ctx,
+          base.explain ? (region && illustration ? 2 : 1) : 3,
+        )
     if (region && !selected && visuals[0]?.id !== region.data.id)
       throw Error('Couldn’t read the selected area. Try selecting it again.')
     lastImageId = visuals[0]?.id
@@ -762,7 +786,7 @@ export async function investigate(book: Paper, base: Research, ctx: Context) {
     if (!findings.length) return unresolved(profile.limitation || undefined)
     return complete({ summary: '', findings, limitation: profile.limitation })
   }
-  const allowBackground = canSuggestBackground(term)
+  const allowBackground = (!provider || provider.online) && canSuggestBackground(term)
   const webSearch = base.web && base.explain && base.follow ? bridge.searchConcept : undefined
   const topic = shorten(term, 160)
   const refresh = async (requireNewSource = false) => {

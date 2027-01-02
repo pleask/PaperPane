@@ -4,11 +4,12 @@ import type { Paper } from './paper.ts'
 import type { Selected } from './Viewer.tsx'
 import type { AskInput } from './researchTypes.ts'
 import { mod, native } from './platform.ts'
-import { chooseModel, useModel } from './model.ts'
-import models from '../desktop/models.json' with { type: 'json' }
+import { chooseModel, useModel, useProviders, allModels, providerFor } from './model.ts'
 
 export function ModelPicker({ menu, tell }: { menu?: boolean; tell: (message: string) => void }) {
   const model = useModel()
+  useProviders()
+  const models = allModels()
   if (!native?.model) return menu ? null : <span>{model.name}</span>
   const fullName = model.name + ' ' + model.version
   return (
@@ -20,7 +21,14 @@ export function ModelPicker({ menu, tell }: { menu?: boolean; tell: (message: st
         </>
       )}
       <span className="model-name" aria-hidden="true">
-        {menu ? fullName : model.name} <ChevronDown size={13} />
+        {providerFor(model.id) ? (
+          <span className="provider-label">{menu ? fullName : model.name}</span>
+        ) : menu ? (
+          fullName
+        ) : (
+          model.name
+        )}{' '}
+        <ChevronDown size={13} />
       </span>
       <select
         aria-label="AI model"
@@ -39,6 +47,7 @@ export function ModelPicker({ menu, tell }: { menu?: boolean; tell: (message: st
 }
 
 export function AskComposer({
+  enabled,
   book,
   suggestions,
   hasConversation,
@@ -48,6 +57,7 @@ export function AskComposer({
   clear,
   submit,
 }: {
+  enabled: boolean
   book: Paper
   suggestions: ReactNode
   hasConversation: boolean
@@ -63,10 +73,20 @@ export function AskComposer({
   const selected = context?.quote.slice(0, 2400)
   const caption = selected || context?.at.label
   const source = context?.book ?? book
+  const provider = providerFor(useModel().id)
+  // Keep the draft and lookup choice while a model is locked or signed out.
+  if (!enabled) return null
   const hint =
-    'PaperPane uses your ChatGPT plan. OpenAI receives your question, earlier answers and relevant excerpts or images from the main PDF and sidebar. ' +
+    (provider
+      ? provider.name +
+        ' receives your question, earlier answers from this model, and relevant excerpts' +
+        (provider.vision ? ' and images' : '') +
+        ' from the paper and sidebar. '
+      : 'PaperPane uses your ChatGPT plan. OpenAI receives your question, earlier answers and relevant excerpts or images from the main PDF and sidebar. ') +
     (follow
-      ? 'PaperPane can open cited papers and look up their titles online.'
+      ? provider && !provider.online
+        ? 'Only locally available cited papers are used.'
+        : 'PaperPane can open cited papers and look up their titles online.'
       : 'Only the main paper and the material in your sidebar will be searched.')
   function ask() {
     const text = question.trim()

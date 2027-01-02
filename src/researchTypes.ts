@@ -22,6 +22,7 @@ export type ResearchSource = {
   topic: string
 }
 export type Research = {
+  providerId?: string
   question: string
   explain?: boolean
   anchor?: Place

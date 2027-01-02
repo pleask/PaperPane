@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('paperPane', {
         logout: call('account-logout'),
       }
     : undefined,
+  providers: call('providers'),
   model: { get: call('model-get'), set: call('model-set') },
   initial: call('initial'),
   folderNotes: call('folder-notes'),
