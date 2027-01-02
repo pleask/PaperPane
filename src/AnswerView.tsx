@@ -3,6 +3,8 @@ import {
   ArrowUpRight,
   Globe,
   BookOpen,
+  Bookmark,
+  BookmarkCheck,
   ChevronDown,
   ChevronRight,
   LoaderCircle,
@@ -23,6 +25,8 @@ import './answer.css'
 type Props = {
   uid: string
   study: Research
+  followUp?: boolean
+  onFollowUp?: () => void
   reader: { hover: ViewerProps['hover']; select: ViewerProps['select']; external: (url: string) => void }
   fold: boolean
   books: Map<string, Paper>
@@ -237,6 +241,8 @@ function Unavailable({
 export function AnswerView({
   uid,
   study,
+  followUp,
+  onFollowUp,
   fold,
   books,
   collapse,
@@ -308,6 +314,15 @@ export function AnswerView({
           </span>
         </button>
         {fold && working && <LoaderCircle className="spinner" size={14} aria-label={progress} />}
+        {onFollowUp && !study.explain && !working && (
+          <Icon
+            className={followUp ? 'on' : ''}
+            label={followUp ? 'Mark question resolved in PaperLedge' : 'Follow up in PaperLedge'}
+            icon={followUp ? BookmarkCheck : Bookmark}
+            size={15}
+            onClick={onFollowUp}
+          />
+        )}
         <Icon className="stack-remove" label="Remove answer" icon={X} size={15} onClick={close} />
       </div>
       {!fold && (

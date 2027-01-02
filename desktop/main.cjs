@@ -200,12 +200,21 @@ function stopWatching(id) {
   if (path) fs.unwatchFile(path)
   watched.delete(id)
 }
-function documentRequest(file) {
+async function documentRequest(file) {
   const id = remember(file).id
-  const home = smoke
-    ? !app.isPackaged && process.env.PAPERLEDGE_TEST_HOME
-    : path.join(app.getPath('appData'), 'PaperLedge')
-  const target = takeLocation(home, file)
+  const target = takeLocation(ledgeHome, file)
+  if (!target) {
+    const msg = ledge.take(file)
+    if (msg?.mode === 'resume') {
+      try {
+        const request = await ledge.request(file, msg)
+        if (request) return request
+      } catch {
+        // The first document should still open if its companion disappeared.
+      }
+      return { id, target: { page: 0, sha256: msg.sha256, missingCompanion: true } }
+    }
+  }
   return target ? { id, target } : id
 }
 function openFile(f) {
@@ -215,7 +224,7 @@ function openFile(f) {
   }
   if (!window) create()
   if (!smoke) window.show()
-  send('open-document', documentRequest(f))
+  void documentRequest(f).then((request) => send('open-document', request))
 }
 app.on('open-file', (e, file) => {
   e.preventDefault()
@@ -252,12 +261,12 @@ if (account) {
 }
 handle('model-get', () => models.get())
 handle('model-set', (id) => models.set(id))
-handle('initial', () => {
+handle('initial', async () => {
   started = true
   stopWatching()
   const requests = Array.from(pending, documentRequest)
   pending.clear()
-  return requests.length > 1 ? requests : (requests[0] ?? null)
+  return requests.length > 1 ? Promise.all(requests) : (requests[0] ?? null)
 })
 async function chooseDocuments(multiple) {
   const r = await dialog.showOpenDialog(window, {
@@ -286,6 +295,7 @@ handle('register-file', (f) => {
 handle('recent', () => library.slice(0, 15).map(({ id, name }) => ({ id, name })))
 handle('read', (id) => read(id))
 handle('ledge-status', ledge.status)
+handle('ledge-progress', ledge.progress)
 function known(id, contentId) {
   const item = library.find((i) => i.id === id)
   const info = opened.get(id)
@@ -499,10 +509,11 @@ async function saveCopy(title, contents, pdf) {
   }
   return true
 }
-handle('clear', (ids = []) => {
+handle('clear', async (ids = []) => {
   const keep = new Set(Array.isArray(ids) ? ids : [])
   library = library.filter((f) => watched.has(f.id) || keep.has(f.id))
   save()
+  await ledge.clear(keep).catch(() => {})
 })
 handle('unwatch', (id) => {
   if (typeof id === 'string') stopWatching(id)

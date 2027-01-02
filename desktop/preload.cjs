@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('paperPane', {
   read: call('read'),
   ledge: {
     status: call('ledge-status'),
+    progress: call('ledge-progress'),
   },
   publication: call('publication'),
   lookupTitle: call('paper-title'),

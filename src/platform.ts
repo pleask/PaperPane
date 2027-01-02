@@ -6,6 +6,15 @@ export type LookupUpdate = { message: string; received?: number; total?: number 
 export type IndexLimit = { service: 'OpenAlex' | 'arXiv'; retryAt: number }
 export type Recent = { id: string; name: string }
 export type LibraryStatus = { available: boolean; connected: boolean; library?: string }
+export type LibraryProgress = {
+  sha256: string
+  page: number
+  y: number
+  count: number
+  progress: number
+  tabs: string[]
+  questions: { uid: string; text: string; draft?: boolean }[]
+}
 export type AccountState = {
   status: 'checking' | 'signedOut' | 'pending' | 'signedIn' | 'signingOut'
   error?: string
@@ -13,6 +22,7 @@ export type AccountState = {
 interface Bridge {
   ledge?: {
     status: (id: string) => Promise<LibraryStatus | undefined>
+    progress: (id: string, progress: LibraryProgress) => Promise<void>
   }
   model?: {
     get: () => Promise<string>
