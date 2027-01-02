@@ -304,14 +304,44 @@ export class Paper {
       this.sourceNotes = undefined
     }
   }
+  // A passage can land near the end of a long book. Load just that page's
+  // rows immediately and share the work with the normal background scan.
+  private readonly rowTasks = new WeakMap<Sheet, Promise<void>>()
+  async preparePassage(n: number) {
+    const sheet = this.sheets[n]
+    if (!sheet || sheet.indexed || this.stopped || this.web) return
+    const page = await this.pdf.getPage(n + 1)
+    await this.indexRows(page, sheet)
+  }
+  private indexRows(page: PDFPageProxy, sheet: Sheet) {
+    const pending = this.rowTasks.get(sheet)
+    if (pending) return pending
+    const v = page.getViewport({ scale: 1 })
+    sheet.width = v.width
+    sheet.height = v.height
+    const task = page
+      .getTextContent()
+      .catch(() => ({ items: [] }))
+      .then((content) => {
+        const words: Row[] = []
+        for (const item of content.items) {
+          if (!('str' in item) || !item.str.trim()) continue
+          const [, , c, d, e, f] = item.transform
+          const h = Math.hypot(c, d) || item.height || 10
+          const r = rect(v, [e, f - h * 0.18, e + item.width, f + 0.83 * h])
+          words.push({ ...r, text: item.str })
+        }
+        sheet.rows = makeRows(words)
+      })
+    this.rowTasks.set(sheet, task)
+    return task
+  }
   private async pageIndex(n: number, sheet: Sheet) {
     const p = await this.pdf.getPage(n + 1),
       v = p.getViewport({ scale: 1 })
-    sheet.width = v.width
-    sheet.height = v.height
-    const [content, ann] = await Promise.all([
-      p.getTextContent().catch(() => ({ items: [] })),
+    const [ann] = await Promise.all([
       p.getAnnotations({ intent: 'display' }).catch(() => []),
+      this.indexRows(p, sheet),
     ])
     if (this.sourceNotes?.marks.length) {
       for (const mark of this.sourceNotes.marks) {
@@ -326,15 +356,6 @@ export class Paper {
         if (note && !this.imported.some((x) => x.id === note.id)) this.imported.push(note)
       }
     }
-    const words: Row[] = []
-    for (const item of content.items) {
-      if (!('str' in item) || !item.str.trim()) continue
-      const [, , c, d, e, f] = item.transform
-      const h = Math.hypot(c, d) || item.height || 10
-      const r = rect(v, [e, f - h * 0.18, e + item.width, f + 0.83 * h])
-      words.push({ ...r, text: item.str })
-    }
-    sheet.rows = makeRows(words)
     const links = await Promise.all(
       ann
         .filter(

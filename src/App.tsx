@@ -400,6 +400,8 @@ function Workspace({ tab, tabs, account, activeSide, choose, watches, fail }: Wo
         // Zotero rectangles need PDF.js's page transforms. Folder notes are
         // already normalised and may have been added since the PDF was opened.
         if (target.annotation?.kind === 'zotero') await loading.current.get(p)
+        if (target.passage && target.sha256 === p.contentId)
+          await p.preparePassage(target.page).catch(() => {})
         if (token !== serial.current) return
         if (p.folder !== file.folder) {
           p.folder = file.folder
@@ -880,7 +882,7 @@ function Desk({
         view.current?.jump(
           book.web
             ? to
-            : to.noteId
+            : to.noteId || to.evidenceQuote
               ? { page: to.page, y: Math.max(0, y - 0.06), x: Math.max(0, (to.x ?? 0) - 0.08) }
               : { page: to.page, y },
         )
@@ -895,6 +897,7 @@ function Desk({
     document.getElementById('page-input')?.blur()
     if ('sha256' in visit) {
       const { to, notice } = resolveNoteJump(book, visit)
+      if (!to && visit.passage) mark(undefined)
       if (to) {
         draw(undefined)
         documentMenu(false)

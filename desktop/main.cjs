@@ -581,6 +581,8 @@ function create() {
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 19, y: 22 } } : {}),
     webPreferences: {
+      // Hidden integration windows need the same rendering cadence as a visible reader.
+      backgroundThrottling: !smoke,
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: managed ? ['--paperpane-account'] : [],
       sandbox: true,
