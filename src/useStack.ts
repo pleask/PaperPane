@@ -94,6 +94,8 @@ export function useStack(
   const edit = (uid: string, fn: (c: Card) => Card) =>
     update((items) => items.map((c) => (c.uid === uid ? fn(c) : c)))
   const fold = (card: Card) => edit(card.uid, (c) => ({ ...current(c), fold: !c.fold }))
+  const followUp = (card: Card, value: boolean) =>
+    edit(card.uid, (c) => ({ ...current(c), followUp: value }))
   const stop = (card: Card) => {
     cancel(card.uid)
     edit(card.uid, (c) =>
@@ -206,6 +208,7 @@ export function useStack(
     const card = {
       ...stamp(root, { ...pagePlace(0), key: 'question:' + uid, label: input.question }, ''),
       study: base,
+      followUp: existing?.followUp,
       uid,
     }
     if (!existing) newReply.current = uid
@@ -293,6 +296,7 @@ export function useStack(
     keep,
     remove,
     fold,
+    followUp,
     stop,
     rail,
     top,

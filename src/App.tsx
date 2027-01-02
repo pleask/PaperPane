@@ -12,6 +12,8 @@ import { toggleOriginal, useDarkPaper, useSystemDark } from './appearance.ts'
 import { Notebook, useNotebook, type NotebookSession } from './Notebook.tsx'
 import { NoteProvider } from './NoteLayer.tsx'
 import { resolveNoteJump, type LinkedPlace, type NoteTarget, type OpenRequest } from './noteJump.ts'
+import { useLibrary } from './useLibrary.ts'
+import { readingProgress, unfinished, type ReadingDraft } from './reading.ts'
 import { pageNote, location, type Note } from './notes.ts'
 import { AccountDialog, ConnectButton, useAccount } from './Account.tsx'
 import { firstPageHeading } from './identity.ts'
@@ -65,6 +67,7 @@ type Session = {
   position: Pos
   zoom: number
   items: Card[]
+  draft?: ReadingDraft
   chronological?: boolean
   show: boolean
   bookmark?: Bookmark
@@ -161,18 +164,15 @@ export default function App() {
     tabs.show(docs)
   }
   useEffect(() => {
-    const receive = (request: OpenRequest) =>
-      tabs.show([typeof request === 'string' ? { id: request } : request])
+    const documents = (request: OpenRequest): OpenDocument[] =>
+      typeof request === 'string' ? [{ id: request }] : [request, ...(request.companions ?? [])]
+    const receive = (request: OpenRequest) => tabs.show(documents(request))
     const off = native?.onOpen(receive)
     const change = native?.changed((id) => watches.current.get(id)?.())
     const init = async () => {
       const requests = await native?.initial()
       const previous = lastTabs()
-      const docs = requests
-        ? (Array.isArray(requests) ? requests : [requests]).map((r) =>
-            typeof r === 'string' ? { id: r } : r,
-          )
-        : []
+      const docs = requests ? (Array.isArray(requests) ? requests : [requests]).flatMap(documents) : []
       if (native && docs.length > 1) {
         const names = new Map((await native.recent().catch(() => [])).map((r) => [r.id, r.name]))
         for (const doc of docs) Object.assign(doc, { name: names.get(doc.id) })
@@ -422,6 +422,8 @@ function Workspace({ tab, tabs, account, activeSide, choose, watches, fail }: Wo
           ])
           .filter((id) => id !== p.id),
       )
+      if (state.draft?.sha256 === p.contentId && state.draft?.context)
+        restore.add(state.draft.context.source)
       for (const id of restore) {
         if (books.current.has(id)) continue
         try {
@@ -717,7 +719,28 @@ function Desk({
   useEffect(() => {
     if (focusRequest) questionField.current?.focus({ preventScroll: true })
   }, [focusRequest])
-  const [questionContext, setQuestionContext] = useState<Selected>()
+  // A draft is never submitted by a resume request. Restore its selection
+  // only against the exact document it was taken from.
+  const restored = book.contentId && setup.draft?.sha256 === book.contentId ? setup.draft : undefined
+  const draft = useRef(restored)
+  const draftTimer = useRef(0)
+  const [questionContext, setQuestionContext] = useState<
+    Omit<Selected, 'bounds' | 'viewer'> | undefined
+  >(() => {
+    const context = restored?.context
+    const paper = context && books.get(context.source)
+    return context && paper && context.sha256 === paper.contentId
+      ? { book: paper, at: context.at, quote: context.quote }
+      : undefined
+  })
+  function updateDraft(text: string, follow: boolean) {
+    if (!book.contentId) return
+    draft.current = text
+      ? { uid: draft.current?.uid || crypto.randomUUID(), text, follow, sha256: book.contentId }
+      : undefined
+    clearTimeout(draftTimer.current)
+    draftTimer.current = window.setTimeout(() => activeSave.current(), 300)
+  }
   const [suggest, setSuggest] = useState(() => stored('suggestReferences', false))
   const [dismissed, dismiss] = useState(new Set<string>())
   function toggleSuggestions() {
@@ -764,29 +787,59 @@ function Desk({
     [help, helpMenu] = useState(false),
     [url, external] = useState('')
   const [drawer, draw] = useState<'find' | 'outline'>()
+  const library = useLibrary(book)
   const [trail, setTrail] = useState<Pos[]>([])
   const [sizing, drag] = useState(false)
   const view = useRef<ViewHandle>(null),
     hoverTimer = useRef(0)
   const latest = useRef(pos),
     moveTimer = useRef(0)
-  const remember = () =>
+  // The new tab may become active while a scroll or draft is still inside
+  // the debounce window. Flush the outgoing tab once on that transition.
+  const wasVisible = useRef(visible)
+  const remember = (leaving = false) => {
+    const items = stack.serializable()
+    const question = draft.current && {
+      ...draft.current,
+      context: questionContext?.book.contentId
+        ? {
+            source: questionContext.book.id,
+            sha256: questionContext.book.contentId,
+            at: questionContext.at,
+            quote: questionContext.quote.slice(0, 2400),
+          }
+        : undefined,
+    }
     save(sessionKey(book.id), {
+      draft: question,
       position: latest.current,
       stamp: book.stamp,
       html: book.snapshot,
       bookmark: bookmark(book.sheets, latest.current),
       show,
       zoom,
-      items: stack.serializable(),
+      items,
       chronological: true,
     })
+    if ((visible || leaving) && library?.library && native?.ledge) {
+      const progress = readingProgress(
+        book,
+        latest.current,
+        items,
+        tabs.tabs.map((t) => t.id),
+        question,
+      )
+      if (progress) void native.ledge.progress(book.id, progress).catch(() => {})
+    }
+  }
   activeSave.current = remember
   useEffect(() => {
     const t = setTimeout(remember, 300)
     return () => clearTimeout(t)
-  }, [pos, show, zoom, cards])
+  }, [pos, show, zoom, cards, visible, library, tabs.tabs, questionContext])
   useEffect(() => {
+    const leaving = wasVisible.current && !visible
+    wasVisible.current = visible
     if (visible) {
       document.title = book.title + ' — PaperPane'
       setSuggest(stored('suggestReferences', false))
@@ -794,7 +847,7 @@ function Desk({
       setLookUpTerms(stored('lookUpTerms', true))
       setLookUpWeb(stored('lookUpWeb', true))
     } else {
-      activeSave.current()
+      remember(leaving)
       hover()
       select(undefined)
       documentMenu(false)
@@ -812,6 +865,7 @@ function Desk({
       window.removeEventListener('pagehide', saveAll)
       clearTimeout(hoverTimer.current)
       clearTimeout(moveTimer.current)
+      clearTimeout(draftTimer.current)
     }
   }, [])
   const where = book.outline.findLast(
@@ -894,6 +948,44 @@ function Desk({
     // A focused page field temporarily holds its draft value during navigation.
     document.getElementById('page-input')?.blur()
     if ('sha256' in visit) {
+      if (visit.missingCompanion) {
+        tell('This reading link has expired. Refresh the library in PaperLedge and try again.')
+        return
+      }
+      if (visit.resume) {
+        if (book.contentId !== visit.sha256 || !book.sheets[visit.page]) {
+          tell('This document changed. The previous reading position may have moved.')
+          return
+        }
+        jumpNumber.current++
+        documentMenu(false)
+        draw(undefined)
+        mark(undefined)
+        view.current?.jump({ page: visit.page, y: visit.resume.y })
+        const uid = visit.resume.uid
+        if (uid && draft.current?.uid === uid) {
+          focusSidebar()
+          if (connected) requestQuestionFocus((n) => n + 1)
+          else tell('Sign in to continue your draft question.')
+          return
+        }
+        if (uid) {
+          const item = cards.find((c) => c.uid === uid && c.study)
+          if (!item) {
+            tell('This question is no longer in the sidebar.')
+            return
+          }
+          focusSidebar()
+          if (item.fold) stack.fold(item)
+          requestAnimationFrame(() =>
+            document
+              .getElementById('item-' + uid)
+              ?.closest('.stack-item')
+              ?.scrollIntoView({ block: 'nearest' }),
+          )
+        }
+        return
+      }
       const { to, notice } = resolveNoteJump(book, visit)
       if (to) {
         draw(undefined)
@@ -1044,6 +1136,8 @@ function Desk({
           key={c.uid}
           uid={c.uid}
           study={c.study}
+          followUp={unfinished(c)}
+          onFollowUp={library?.library ? () => stack.followUp(c, !unfinished(c)) : undefined}
           books={books}
           reader={{ hover, select, external }}
           fold={!!c.fold}
@@ -1501,6 +1595,8 @@ function Desk({
                 book={book}
                 suggestions={suggestionSwitch}
                 area={questionField}
+                draft={draft.current}
+                updateDraft={updateDraft}
                 tell={tell}
                 hasConversation={cards.some((c) => c.study?.status === 'complete' && !c.study.explain)}
                 context={questionContext}

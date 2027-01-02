@@ -179,6 +179,12 @@ For definitions, PaperPane looks for relevant pages on a list of academic, refer
 
 PaperPane opens PDFs read-only and remembers your place, excerpts and answers per paper. When the main file changes on disk, PaperPane reloads it and looks for the same passage, falling back to the previous page and position. Files open only in the sidebar are not watched. **Clear recent list** removes other papers' saved reading state. Downloads stay in the `Sources` folder inside PaperPane’s local data directory. On macOS this directory is `~/Library/Application Support/PaperPane/`. On Linux it is `~/.config/PaperPane/`, or `$XDG_CONFIG_HOME/PaperPane/` if you set a different configuration directory.
 
+## Continue reading in PaperLedge
+
+Open your library in PaperLedge and enable **Settings → PaperPane library links**. Open one of its documents in PaperPane. Choose **Continue reading** in PaperLedge and double-click the reference to reopen its last position, sidebar and other tabs from that library. Drafts open for editing and are never submitted automatically. A stopped question stays on the follow-up list. Bookmark a completed answer with **Follow up in PaperLedge** or remove it with **Mark question resolved in PaperLedge**.
+
+The reading list and drafts live in your local app profiles. Clearing the recent list in PaperPane removes closed sessions. Disabling links in PaperLedge clears its reading history and the local catalogue used to identify attachments.
+
 ## Shortcuts
 
 | Action                                 | Shortcut                         |

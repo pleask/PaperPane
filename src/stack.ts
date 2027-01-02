@@ -20,6 +20,7 @@ export type Card = {
   citation?: { from: string; ref: Place }
   lookup?: Progress
   study?: Research
+  followUp?: boolean
 }
 export const isQuestion = (card: Card) => !!card.study && !card.study.explain
 // Before 0.4 questions were stacked newest first amongst the reference cards.

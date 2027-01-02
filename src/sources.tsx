@@ -43,6 +43,8 @@ export function AskComposer({
   suggestions,
   hasConversation,
   area,
+  draft,
+  updateDraft,
   context,
   tell,
   clear,
@@ -52,13 +54,15 @@ export function AskComposer({
   suggestions: ReactNode
   hasConversation: boolean
   area: RefObject<HTMLTextAreaElement | null>
-  context?: Selected
+  context?: Pick<Selected, 'at' | 'book' | 'quote'>
+  draft?: { text: string; follow: boolean }
+  updateDraft: (text: string, follow: boolean) => void
   tell: (message: string) => void
   clear: () => void
   submit: (p: Paper, input: AskInput) => void
 }) {
-  const [question, setQuestion] = useState('')
-  const [follow, setFollow] = useState(true)
+  const [question, setQuestion] = useState(draft?.text || '')
+  const [follow, setFollow] = useState(draft?.follow ?? true)
   const note = useId()
   const selected = context?.quote.slice(0, 2400)
   const caption = selected || context?.at.label
@@ -73,6 +77,7 @@ export function AskComposer({
     if (!text) return
     submit(source, { question: text, follow, selected, anchor: context?.at })
     setQuestion('')
+    updateDraft('', follow)
     clear()
     area.current?.focus({ preventScroll: true })
   }
@@ -126,7 +131,10 @@ export function AskComposer({
             rows={1}
             maxLength={1400}
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={(e) => {
+              setQuestion(e.target.value)
+              updateDraft(e.target.value, follow)
+            }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -151,7 +159,14 @@ export function AskComposer({
         <div className="ask-actions">
           {suggestions}
           <label title="Also look up papers cited in the main PDF or open sidebar PDFs">
-            <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={follow}
+              onChange={(e) => {
+                setFollow(e.target.checked)
+                updateDraft(question, e.target.checked)
+              }}
+            />
             Follow citations
           </label>
           <span className="ask-model" title={hint}>

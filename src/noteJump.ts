@@ -6,9 +6,12 @@ import type { Paper } from './paper.ts'
 export type NoteTarget = {
   sha256: string
   page: number
+  resume?: { uid?: string; y: number }
+  missingCompanion?: boolean
   annotation?: { kind: 'zotero'; key: string } | { kind: 'folder'; owner: string; key: string }
 }
-export type OpenRequest = string | { id: string; target: NoteTarget }
+export type OpenRequest =
+  string | { id: string; target: NoteTarget; companions?: { id: string; name: string }[] }
 export type LinkedPlace = Place & { noteId?: string }
 
 // A link identifies an annotation, never a rectangle supplied by another app.
